@@ -9,6 +9,7 @@ import { processHoldingPhoto } from "@/lib/image";
 import { uploadHoldingPhoto, deleteHoldingPhoto } from "@/lib/storage";
 import { MAX_RAW_UPLOAD_BYTES } from "@/lib/photo-limits";
 import { haversineDistanceKm, VERIFY_TOLERANCE_KM } from "@/lib/geo-distance";
+import { hasPriceFields, readPriceForm, saveHoldingPrice } from "@/lib/holding-price";
 
 export type ActionState = { status: "idle" | "ok" | "error"; message?: string };
 export type VerifyLocationResult = { status: "ok" | "error"; message?: string };
@@ -30,6 +31,9 @@ export async function updateHoldingDetails(
   const notes = (formData.get("notes") as string | null)?.trim() ?? "";
   const releaseDateRaw = (formData.get("releaseDate") as string | null)?.trim() ?? "";
   const releasePlaceLabel = (formData.get("releasePlaceLabel") as string | null)?.trim() ?? "";
+  // Checked before anything is saved, so a mistyped amount saves nothing.
+  const price = readPriceForm(formData);
+  if (!price.ok) return { status: "error", message: price.message };
 
   if (title) {
     await prisma.pinTitle.upsert({ where: { holdingId }, update: { title }, create: { holdingId, title } });
@@ -50,17 +54,19 @@ export async function updateHoldingDetails(
   } else {
     await prisma.holdingNote.deleteMany({ where: { holdingId } });
   }
+  await saveHoldingPrice(prisma, holdingId, price.price);
 
   revalidatePath(`/holdings/${holdingId}`);
   return { status: "ok" };
 }
 
 // Narrower than updateHoldingDetails above — touches only the note's free-
-// typed body, leaving title and any release date/place alone. Used by the
-// inline "add details" widget on the public pin page (src/components/
-// InlineHoldingDetails.tsx), which only ever shows a notes textarea, not
-// the full holdings-page form — submitting it must not silently wipe a
-// title or release info the holder set elsewhere.
+// typed body (and price paid/value, when the form has those boxes), leaving
+// title and any release date/place alone. Used by the inline "add details"
+// widget on the public pin page (src/components/InlineHoldingDetails.tsx),
+// which only shows notes and the price boxes, not the full holdings-page
+// form — submitting it must not silently wipe a title or release info the
+// holder set elsewhere.
 export async function updateHoldingNote(holdingId: string, _prevState: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireAppUser(`/holdings/${holdingId}`);
   const holding = await getOwnedHolding(holdingId, user.id);
@@ -69,6 +75,9 @@ export async function updateHoldingNote(holdingId: string, _prevState: ActionSta
   }
 
   const body = (formData.get("notes") as string | null)?.trim() ?? "";
+  // Checked before anything is saved, so a mistyped amount saves nothing.
+  const price = hasPriceFields(formData) ? readPriceForm(formData) : null;
+  if (price && !price.ok) return { status: "error", message: price.message };
   const existing = await prisma.holdingNote.findUnique({ where: { holdingId } });
 
   if (body) {
@@ -80,6 +89,7 @@ export async function updateHoldingNote(holdingId: string, _prevState: ActionSta
   } else {
     await prisma.holdingNote.deleteMany({ where: { holdingId } });
   }
+  if (price) await saveHoldingPrice(prisma, holdingId, price.price);
 
   revalidatePath(`/holdings/${holdingId}`);
   return { status: "ok" };

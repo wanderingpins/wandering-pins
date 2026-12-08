@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { updateHoldingDetails, type ActionState } from "./actions";
+import { PriceFields } from "@/components/PriceFields";
 
 export function DetailsForm({
   holdingId,
@@ -9,6 +10,8 @@ export function DetailsForm({
   initialNotes,
   initialReleaseDate,
   initialReleasePlaceLabel,
+  initialPaidCents,
+  initialValueCents,
   isReleased,
 }: {
   holdingId: string;
@@ -16,6 +19,8 @@ export function DetailsForm({
   initialNotes: string;
   initialReleaseDate: string;
   initialReleasePlaceLabel: string;
+  initialPaidCents: number | null;
+  initialValueCents: number | null;
   isReleased: boolean;
 }) {
   const action = updateHoldingDetails.bind(null, holdingId);
@@ -49,6 +54,7 @@ export function DetailsForm({
           className="rounded-md border border-neutral-300 px-3 py-2"
         />
       </label>
+      <PriceFields paidCents={initialPaidCents} valueCents={initialValueCents} />
       {isReleased && (
         <>
           <label className="flex flex-col gap-1 text-sm">

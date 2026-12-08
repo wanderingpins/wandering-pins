@@ -36,6 +36,7 @@ import { PinNote } from "@/components/PinNote";
 import { EditOnly, EditPinSticker, PinEditProvider } from "@/components/PinEditMode";
 import { TornPaper } from "@/components/TornPaper";
 import { sizedPhotoSrc } from "@/lib/photo-src";
+import type { HoldingPriceInput } from "@/lib/holding-price";
 import { BackButton } from "@/components/BackButton";
 import { VerifyLocationButton } from "@/components/VerifyLocationButton";
 import { verifyHoldingLocation } from "@/app/holdings/[holdingId]/actions";
@@ -59,6 +60,23 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
   // instead of "Log a trade"/pending-claim messaging, and no inline "add
   // details" widgets render, for this one request.
   const claimsPromise = getAuthClaims(BEST_EFFORT_AUTH_TIMEOUT_MS);
+  // Price paid and value (HoldingPrice) are private, so they're fetched only
+  // for the signed-in visitor's own lines of this journey, alongside the pin.
+  // If the lookup fails, the price boxes are left out of the inline editor
+  // (null here) rather than shown empty, so saving a note can't wipe them.
+  const ownPricesPromise = claimsPromise
+    .then(async (claims) => {
+      if (!claims) return new Map<string, HoldingPriceInput>();
+      const rows = await prisma.holdingPrice.findMany({
+        where: { holding: { userId: claims.sub, pin: { number: pinNumber } } },
+        select: { holdingId: true, paidCents: true, valueCents: true },
+      });
+      return new Map(rows.map((r) => [r.holdingId, { paidCents: r.paidCents, valueCents: r.valueCents }]));
+    })
+    .catch((error: unknown) => {
+      console.error("Couldn't load the visitor's prices for pin", pinNumber, error);
+      return null;
+    });
   const pin = await prisma.pin.findUnique({
     where: { number: pinNumber },
     include: {
@@ -100,6 +118,7 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
   // separately below.
   const openHolding = confirmedHoldings.find((h) => h.releasedAt === null);
   const claims = await claimsPromise;
+  const ownPrices = await ownPricesPromise;
   const isCurrentHolder = !!claims && claims.sub === openHolding?.userId;
 
   // Privacy (PinHolding.isPrivate / regionOnly): every place and name below
@@ -213,6 +232,7 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
           <InlineHoldingDetails
             holdingId={h.id}
             initialNotes={h.note?.body ?? ""}
+            price={ownPrices ? (ownPrices.get(h.id) ?? { paidCents: null, valueCents: null }) : undefined}
             storyShared={!!h.note?.isPublic && h.releasedAt === null && !h.isPrivate}
             // The FRONT-kind photo (if any) is managed entirely by
             // PinPhotoWidget at the top of the page now — never shown or

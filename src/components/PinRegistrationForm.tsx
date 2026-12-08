@@ -4,6 +4,7 @@ import { useActionState, useRef, useState, startTransition } from "react";
 import type { Area } from "react-easy-crop";
 import { MAX_DESCRIPTION_LENGTH, MAX_STORY_LENGTH, MAX_TITLE_LENGTH, type RegisterState } from "@/lib/register-form";
 import { PlacePrivacyChoices } from "@/components/PlacePrivacyChoices";
+import { PriceFields } from "@/components/PriceFields";
 import { PhotoCropModal } from "@/app/holdings/[holdingId]/PhotoCropModal";
 import { cropPhotoToBlob } from "@/lib/crop-photo";
 
@@ -178,6 +179,8 @@ export function PinRegistrationForm({
           ))}
         </select>
       </label>
+
+      <PriceFields inputClassName={INPUT} />
 
       <label className="flex flex-col gap-1 text-sm">
         Roughly when?

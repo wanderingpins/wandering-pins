@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { parseDollarsToCents, priceErrorMessage } from "@/lib/money";
+import { saveHoldingPrice } from "@/lib/holding-price";
 
 export type RegisterState = { status: "idle" | "error"; message?: string };
 
@@ -15,6 +17,21 @@ export const MAX_TITLE_LENGTH = 80;
 export const MAX_DESCRIPTION_LENGTH = 2000;
 export const MAX_STORY_LENGTH = 5000;
 
+// A price box (components/PriceFields.tsx): blank is null, anything else
+// must read as dollars. Stored as cents, always private (HoldingPrice).
+const dollarsField = (label: string) =>
+  z
+    .string()
+    .optional()
+    .transform((text, ctx) => {
+      const parsed = parseDollarsToCents(text);
+      if (!parsed.ok) {
+        ctx.addIssue({ code: "custom", message: priceErrorMessage(label) });
+        return z.NEVER;
+      }
+      return parsed.cents;
+    });
+
 const registerSchema = z.object({
   acquiredVia: z.enum(["BOUGHT", "TRADED", "GIFT", "FOUND", "OTHER"]),
   acquiredAt: z.string().min(1),
@@ -28,6 +45,8 @@ const registerSchema = z.object({
   // aren't sent at all, so absent means false.
   isPrivate: z.boolean(),
   regionOnly: z.boolean(),
+  pricePaid: dollarsField("price paid"),
+  value: dollarsField("value"),
 });
 
 export function parseRegisterForm(formData: FormData) {
@@ -41,10 +60,18 @@ export function parseRegisterForm(formData: FormData) {
     storyPublic: formData.get("storyPublic") === "on",
     isPrivate: formData.get("isPrivate") === "on",
     regionOnly: formData.get("regionOnly") === "on",
+    pricePaid: formData.get("pricePaid") || undefined,
+    value: formData.get("value") || undefined,
   });
 }
 
 export type RegisterFormData = z.infer<typeof registerSchema>;
+
+/** A mistyped price gets its own message; anything else gets `fallback`. */
+export function registerFormError(error: z.ZodError, fallback: string): string {
+  const priceIssue = error.issues.find((issue) => issue.path[0] === "pricePaid" || issue.path[0] === "value");
+  return priceIssue?.message ?? fallback;
+}
 
 // Creates the holding plus its optional title and note inside a caller's
 // transaction, returning the new holding's id.
@@ -91,6 +118,9 @@ export async function createHoldingFromForm(
   }
   if (data.notes) {
     await tx.holdingNote.create({ data: { holdingId: holding.id, body: data.notes, isPublic: data.storyPublic } });
+  }
+  if (data.pricePaid !== null || data.value !== null) {
+    await saveHoldingPrice(tx, holding.id, { paidCents: data.pricePaid, valueCents: data.value });
   }
   return holding.id;
 }

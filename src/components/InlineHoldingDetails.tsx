@@ -9,6 +9,9 @@ import type { Area } from "react-easy-crop";
 import { updateHoldingNote, uploadPhoto, deletePhoto, type ActionState } from "@/app/holdings/[holdingId]/actions";
 import { PhotoCropModal } from "@/app/holdings/[holdingId]/PhotoCropModal";
 import { cropPhotoToBlob } from "@/lib/crop-photo";
+import { PriceFields } from "@/components/PriceFields";
+import { formatCents } from "@/lib/money";
+import type { HoldingPriceInput } from "@/lib/holding-price";
 
 // Same raw-selection sanity check as PhotoUploadForm — not the real limit,
 // see photo-limits.ts for that.
@@ -28,17 +31,23 @@ export function InlineHoldingDetails({
   holdingId,
   initialNotes,
   photos,
+  price,
   storyShared = false,
 }: {
   holdingId: string;
   initialNotes: string;
   photos: Photo[];
+  /** Price paid and value, always private. Undefined when they couldn't be loaded: the boxes are left out. */
+  price?: HoldingPriceInput;
   /** The story is shared on the pin's page (HoldingNote.isPublic, current holding). */
   storyShared?: boolean;
 }) {
-  const visibility = storyShared ? "🌐 Your story is shared on this page · photos stay private" : "🔒 Only you can see this";
+  const visibility = storyShared
+    ? "🌐 Your story is shared on this page · photos and prices stay private"
+    : "🔒 Only you can see this";
   const [expanded, setExpanded] = useState(false);
-  const hasDetails = !!initialNotes || photos.length > 0;
+  const hasPrice = price?.paidCents != null || price?.valueCents != null;
+  const hasDetails = !!initialNotes || photos.length > 0 || hasPrice;
   // Nothing is editable until the owner turns on edit mode (the "Edit pin
   // information" sticker on the pin page); leaving it also collapses an open
   // editor, while the read-only preview of saved notes/photos stays.
@@ -124,6 +133,21 @@ export function InlineHoldingDetails({
             {visibility}
           </p>
           {initialNotes && <p className="whitespace-pre-wrap font-hand text-[22px] leading-7 text-ink">{initialNotes}</p>}
+          {hasPrice && (
+            <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm text-ink/70">
+              {price?.paidCents != null && (
+                <span>
+                  Paid <span className="font-hand text-2xl text-ink">{formatCents(price.paidCents)}</span>
+                </span>
+              )}
+              {price?.valueCents != null && (
+                <span>
+                  Value <span className="font-hand text-2xl text-ink">{formatCents(price.valueCents)}</span>
+                </span>
+              )}
+              <span className="text-xs">🔒 only you</span>
+            </p>
+          )}
           {photos.length > 0 && (
             <ul className="flex flex-wrap gap-4 pt-2">
               {photos.map((photo) => (
@@ -156,6 +180,15 @@ export function InlineHoldingDetails({
               placeholder="What happened here? (optional)"
               className="rounded-md border border-ink/30 bg-white/70 px-2 py-1.5 font-hand text-xl leading-6 text-ink placeholder:text-ink/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             />
+            {price && (
+              <PriceFields
+                paidCents={price.paidCents}
+                valueCents={price.valueCents}
+                labelClassName="text-xs text-ink/70"
+                inputClassName="rounded-md border border-ink/30 bg-white/70 px-2 py-1.5 text-sm text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                hintClassName="text-xs text-ink/60"
+              />
+            )}
             <div className="flex items-center gap-2">
               <button
                 type="submit"

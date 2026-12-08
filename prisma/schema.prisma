@@ -179,6 +179,7 @@ model PinHolding {
   photos   HoldingPhoto[]
   title    PinTitle?
   checkIns HoldingCheckIn[]
+  price    HoldingPrice?
 
   @@index([pinId])
   @@index([userId])
@@ -206,6 +207,23 @@ model HoldingNote {
   holding PinHolding @relation(fields: [holdingId], references: [id])
 
   @@map("holding_notes")
+}
+
+// What the holder paid for the pin and what they think it's worth, both
+// optional, in US cents (added 2026-12-08, by user decision). Always private:
+// read only for the holding's own user (their holdings page, their own line
+// on the pin page). It has its own table, not columns on PinHolding, so a
+// public read of a holding can never carry it along by accident.
+model HoldingPrice {
+  id         String   @id @default(cuid())
+  holdingId  String   @unique @map("holding_id")
+  paidCents  Int?     @map("paid_cents")
+  valueCents Int?     @map("value_cents")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  holding PinHolding @relation(fields: [holdingId], references: [id], onDelete: Cascade)
+
+  @@map("holding_prices")
 }
 
 // Private: readable only by the user who owns the parent holding.

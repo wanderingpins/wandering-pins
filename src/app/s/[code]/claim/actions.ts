@@ -4,7 +4,13 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireAppUser } from "@/lib/auth";
 import { geocodePlace, regionFieldsFor } from "@/lib/geocode";
-import { createHoldingFromForm, parseRegisterForm, REGION_LOOKUP_FAILED, type RegisterState } from "@/lib/register-form";
+import {
+  createHoldingFromForm,
+  parseRegisterForm,
+  registerFormError,
+  REGION_LOOKUP_FAILED,
+  type RegisterState,
+} from "@/lib/register-form";
 import { prepareRegisterPhoto, saveRegisterPhoto } from "@/lib/register-photo";
 import { Prisma } from "@/generated/prisma/client";
 
@@ -40,7 +46,10 @@ export async function registerPin(
 
   const parsed = parseRegisterForm(formData);
   if (!parsed.success) {
-    return { status: "error", message: "Please fill in how, when, and where you got this pin." };
+    return {
+      status: "error",
+      message: registerFormError(parsed.error, "Please fill in how, when, and where you got this pin."),
+    };
   }
 
   const sticker = await prisma.sticker.findUnique({

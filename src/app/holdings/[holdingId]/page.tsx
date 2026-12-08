@@ -30,10 +30,11 @@ export default async function HoldingPage({ params }: Props) {
     );
   }
 
-  const [pin, title, note, photos, checkIns] = await Promise.all([
+  const [pin, title, note, price, photos, checkIns] = await Promise.all([
     prisma.pin.findUniqueOrThrow({ where: { id: holding.pinId }, include: { sticker: true } }),
     prisma.pinTitle.findUnique({ where: { holdingId } }),
     prisma.holdingNote.findUnique({ where: { holdingId } }),
+    prisma.holdingPrice.findUnique({ where: { holdingId } }),
     prisma.holdingPhoto.findMany({ where: { holdingId }, orderBy: { createdAt: "asc" } }),
     prisma.holdingCheckIn.findMany({
       where: { holdingId },
@@ -105,6 +106,8 @@ export default async function HoldingPage({ params }: Props) {
           initialNotes={note?.body ?? ""}
           initialReleaseDate={note?.releaseDate ? note.releaseDate.toISOString().slice(0, 10) : ""}
           initialReleasePlaceLabel={note?.releasePlaceLabel ?? ""}
+          initialPaidCents={price?.paidCents ?? null}
+          initialValueCents={price?.valueCents ?? null}
           isReleased={holding.releasedAt !== null}
         />
         {!!note?.body.trim() && (
