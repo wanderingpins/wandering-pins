@@ -9,6 +9,7 @@ import { CorkWall } from "@/components/CorkWall";
 import { HoldingCard } from "@/components/HoldingCard";
 import { PinLookupForm } from "@/components/PinLookupForm";
 import { ViewToggle, type View } from "@/components/ViewToggle";
+import { sizedPhotoSrc } from "@/lib/photo-src";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -93,7 +94,7 @@ export default async function MyPinsPage({ searchParams }: Props) {
               {...baseProps(h, kind)}
               title={h.title?.title.trim() || h.placeLabel}
               description={h.title?.description?.trim() || ""}
-              photoSrc={h.photos[0] ? `/api/holdings/${h.id}/photos/${h.photos[0].id}` : undefined}
+              photoSrc={h.photos[0] ? sizedPhotoSrc(`/api/holdings/${h.id}/photos/${h.photos[0].id}`, 320) : undefined}
             />
           </li>
         ))}
@@ -126,6 +127,10 @@ export default async function MyPinsPage({ searchParams }: Props) {
             No sticker yet?{" "}
             <Link href="/pins/new" className="text-accent hover:underline">
               Add a pin without one
+            </Link>
+            , or{" "}
+            <Link href="/pins/bulk" className="text-accent hover:underline">
+              add many at once
             </Link>
             .
           </p>
@@ -223,7 +228,7 @@ function HoldingRow({
       {photoId ? (
         // eslint-disable-next-line @next/next/no-img-element -- private, per-user image behind an auth-gated route, same as the holding detail page
         <img
-          src={`/api/holdings/${id}/photos/${photoId}`}
+          src={sizedPhotoSrc(`/api/holdings/${id}/photos/${photoId}`, 160)}
           alt=""
           className="h-16 w-16 flex-shrink-0 rounded-md object-cover"
         />

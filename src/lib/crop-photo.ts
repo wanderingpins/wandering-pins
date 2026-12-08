@@ -69,3 +69,18 @@ export async function cropPhotoToBlob(imageSrc: string, cropPixels: PixelCrop): 
   }
   return blob;
 }
+
+// Pure: the largest centered square inside a width x height image — what the
+// bulk add page uses in place of the one-photo crop step (which is also
+// square, aspect 1 in PhotoCropModal).
+export function centerSquareCrop(width: number, height: number): PixelCrop {
+  const side = Math.min(width, height);
+  return { x: Math.round((width - side) / 2), y: Math.round((height - side) / 2), width: side, height: side };
+}
+
+// Center-square crop + the same downscale/re-encode as cropPhotoToBlob, with
+// no crop dialog — for picking many photos at once (/pins/bulk).
+export async function squarePhotoToBlob(imageSrc: string): Promise<Blob> {
+  const image = await loadImage(imageSrc);
+  return cropPhotoToBlob(imageSrc, centerSquareCrop(image.naturalWidth, image.naturalHeight));
+}

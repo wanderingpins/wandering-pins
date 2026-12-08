@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { prisma } from "@/lib/prisma";
@@ -13,7 +14,11 @@ import { withTimeout } from "@/lib/with-timeout";
 // deliberately-untimed behavior. Pass BEST_EFFORT_AUTH_TIMEOUT_MS
 // (src/lib/with-timeout.ts) from a read-only call site instead — see that
 // constant's comment for which call sites qualify and why this one doesn't.
-export async function getAuthClaims(timeoutMs?: number) {
+//
+// Wrapped in React's cache(): the header (on every page) and the page body
+// often both ask, and within one server render they now share one check.
+// Route handlers and server actions get a fresh call each time, as before.
+export const getAuthClaims = cache(async function getAuthClaims(timeoutMs?: number) {
   const supabase = await createClient();
   const call = supabase.auth.getClaims();
   const result = timeoutMs === undefined ? await call : await withTimeout(call, timeoutMs);
@@ -26,7 +31,7 @@ export async function getAuthClaims(timeoutMs?: number) {
     console.error("getClaims failed", { message: error.message, code: (error as { code?: string }).code });
   }
   return data?.claims ?? null;
-}
+});
 
 // Supabase Auth and our own `users` table are separate systems sharing one
 // id (the Supabase auth UUID — see schema comment on User.id). This lazily

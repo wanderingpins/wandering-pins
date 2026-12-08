@@ -1,5 +1,6 @@
 "use client";
 
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import { startTransition, useActionState, useRef, useState } from "react";
 import { useEditMode } from "@/components/PinEditMode";
 import { JournalPhoto } from "@/components/JournalPhoto";
@@ -122,7 +123,7 @@ export function InlineCheckInDetails({
             <ul className="flex flex-wrap gap-4 pt-2">
               {photos.map((photo) => (
                 <li key={photo.id}>
-                  <JournalPhoto src={`/api/check-ins/${checkInId}/photos/${photo.id}`} tilt={journalPhotoTilt(photo.id)} />
+                  <JournalPhoto src={sizedPhotoSrc(`/api/check-ins/${checkInId}/photos/${photo.id}`, 320)} tilt={journalPhotoTilt(photo.id)} />
                 </li>
               ))}
             </ul>
@@ -174,7 +175,7 @@ export function InlineCheckInDetails({
             <ul className="flex flex-wrap gap-4 pt-2">
               {photos.map((photo) => (
                 <li key={photo.id}>
-                  <JournalPhoto src={`/api/check-ins/${checkInId}/photos/${photo.id}`} tilt={journalPhotoTilt(photo.id)}>
+                  <JournalPhoto src={sizedPhotoSrc(`/api/check-ins/${checkInId}/photos/${photo.id}`, 320)} tilt={journalPhotoTilt(photo.id)}>
                   <form action={deleteCheckInPhoto.bind(null, checkInId, photo.id)} className="absolute right-1 top-1">
                     <button type="submit" className="rounded-full bg-black/60 px-2 py-0.5 text-xs text-white hover:bg-black/80">
                       &times;

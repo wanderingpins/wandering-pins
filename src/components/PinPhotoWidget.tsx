@@ -7,6 +7,7 @@ import { PhotoCropModal } from "@/app/holdings/[holdingId]/PhotoCropModal";
 import { useEditMode } from "@/components/PinEditMode";
 import { PinPhotoFrame } from "@/components/PinPhotoFrame";
 import { cropPhotoToBlob } from "@/lib/crop-photo";
+import { sizedPhotoSrc } from "@/lib/photo-src";
 
 // Same raw-selection sanity check as PhotoUploadForm — not the real limit,
 // see photo-limits.ts for that.
@@ -114,7 +115,7 @@ export function PinPhotoWidget({
         <>
           <PinPhotoFrame pinColor={pinColor}>
             {/* eslint-disable-next-line @next/next/no-img-element -- served through a dedicated public route, not a static asset next/image can optimize */}
-            <img src={`/api/pins/${pinNumber}/photo`} alt={publicTitle} className="size-56 object-cover" />
+            <img src={sizedPhotoSrc(`/api/pins/${pinNumber}/photo`, 480, frontPhotoId)} alt={publicTitle} className="size-56 object-cover" />
           </PinPhotoFrame>
           {editing && (
             <div className="flex gap-2">

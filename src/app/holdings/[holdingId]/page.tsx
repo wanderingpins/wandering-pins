@@ -1,3 +1,4 @@
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireAppUser } from "@/lib/auth";
@@ -138,7 +139,7 @@ export default async function HoldingPage({ params }: Props) {
                 <li key={photo.id} className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element -- private, per-user image behind an auth-gated route; next/image's optimizer would need its own auth pass-through */}
                   <img
-                    src={`/api/holdings/${holdingId}/photos/${photo.id}`}
+                    src={sizedPhotoSrc(`/api/holdings/${holdingId}/photos/${photo.id}`, 480)}
                     alt={photo.kind.toLowerCase()}
                     className="aspect-square w-full rounded-md object-cover"
                   />
@@ -210,7 +211,7 @@ export default async function HoldingPage({ params }: Props) {
                       <li key={photo.id} className="relative">
                         {/* eslint-disable-next-line @next/next/no-img-element -- private, per-user image behind an auth-gated route */}
                         <img
-                          src={`/api/check-ins/${checkIn.id}/photos/${photo.id}`}
+                          src={sizedPhotoSrc(`/api/check-ins/${checkIn.id}/photos/${photo.id}`, 480)}
                           alt=""
                           className="aspect-square w-full rounded-md object-cover"
                         />

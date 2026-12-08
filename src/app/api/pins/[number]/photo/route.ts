@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { parsePinNumber } from "@/lib/pin-number";
-import { downloadHoldingPhoto } from "@/lib/storage";
-import { getClientIp, isRateLimited } from "@/lib/rate-limit";
+import { photoResponse, requestedPhotoWidth } from "@/lib/photo-response";
 
 type Params = { params: Promise<{ number: string }> };
 
@@ -11,34 +10,34 @@ type Params = { params: Promise<{ number: string }> };
 // CURRENT open holding's FRONT photo for this pin (never a pending claim's);
 // back/other photos and anything from a released holding are never
 // reachable through this route.
+//
+// Not rate-limited any more. It used to share the 30-a-minute per-IP budget
+// with /pins, so one directory page (1 page + up to 25 photos) used most of
+// it, and the next page's photos came back 429 — broken images for a normal
+// visitor. /p/{number} itself isn't rate-limited (the number isn't a
+// credential), and this photo is already public on that page, so the limit
+// protected nothing a scraper couldn't get anyway.
+//
+// Pages ask for `?w=` (a resized WebP, see photo-response.ts) and `?v=` (the
+// photo's id). When `v` matches the current photo, the URL can only ever
+// mean this exact image, so browsers keep it for a day and Vercel's CDN for
+// an hour. If the holder hides the pin, pages stop linking it at once;
+// a CDN copy of an already-seen URL can live up to that hour.
 export async function GET(request: Request, { params }: Params) {
   const { number: rawNumber } = await params;
   const pinNumber = parsePinNumber(rawNumber);
   if (pinNumber === null) return new Response("Not found", { status: 404 });
 
-  // Same shared per-IP budget as the /pins directory (brief section 8) — a
-  // page view and its photo both draw from one counter, so a normal visit
-  // isn't penalized twice, but scraping the directory still hits the cap.
-  if (await isRateLimited(getClientIp(request.headers))) {
-    return new Response("Too many requests — please slow down and try again in a minute.", {
-      status: 429,
-      headers: { "Retry-After": "60" },
-    });
-  }
-
-  const pin = await prisma.pin.findUnique({
-    where: { number: pinNumber },
-    include: { holdings: { where: { releasedAt: null, pending: false }, include: { photos: true } } },
+  const open = await prisma.pinHolding.findFirst({
+    where: { pin: { number: pinNumber }, releasedAt: null, pending: false },
+    select: { isPrivate: true, photos: { where: { kind: "FRONT" }, select: { id: true, url: true }, take: 1 } },
   });
   // A holder keeping the pin private (PinHolding.isPrivate) hides its photo too.
-  const open = pin?.holdings[0];
-  const frontPhoto = open && !open.isPrivate ? open.photos.find((p) => p.kind === "FRONT") : undefined;
+  const frontPhoto = open && !open.isPrivate ? open.photos[0] : undefined;
   if (!frontPhoto) return new Response("Not found", { status: 404 });
 
-  const downloaded = await downloadHoldingPhoto(frontPhoto.url);
-  if (!downloaded) return new Response("Not found", { status: 404 });
-
-  return new Response(downloaded.data, {
-    headers: { "Content-Type": downloaded.contentType, "Cache-Control": "public, max-age=300" },
-  });
+  const version = new URL(request.url).searchParams.get("v");
+  const cacheControl =
+    version === frontPhoto.id ? "public, max-age=86400, s-maxage=3600" : "public, max-age=300";
+  return photoResponse(frontPhoto.url, requestedPhotoWidth(request.url), cacheControl);
 }

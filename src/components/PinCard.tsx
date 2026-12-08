@@ -5,6 +5,7 @@ import { PinNamePill } from "@/components/PinNamePill";
 import { PinPhotoFrame } from "@/components/PinPhotoFrame";
 import { PinSticker } from "@/components/PinSticker";
 import { TornPaper } from "@/components/TornPaper";
+import { sizedPhotoSrc } from "@/lib/photo-src";
 
 // A smaller version of the /p/[number] cork scene, for the /pins cork view: name
 // in enamel on top, photo print, and a note pinned over the photo's lower
@@ -32,9 +33,9 @@ export function PinCard({ pin }: { pin: DirectoryPin }) {
       <div className="flex w-full flex-col">
         <div className="relative ml-3 self-start">
           <PinPhotoFrame tilt={photoTilt} pinColor={photoPinColor}>
-            {pin.hasPhoto ? (
+            {pin.photoId ? (
               // eslint-disable-next-line @next/next/no-img-element -- served through the same public per-pin photo route as /p/[number]
-              <img src={`/api/pins/${pin.number}/photo`} alt={pin.title} className="size-36 object-cover" />
+              <img src={sizedPhotoSrc(`/api/pins/${pin.number}/photo`, 320, pin.photoId)} alt={pin.title} loading="lazy" className="size-36 object-cover" />
             ) : (
               <div className="flex size-36 items-center justify-center bg-navy text-xs text-neutral-500">No photo yet</div>
             )}

@@ -4,6 +4,7 @@ import { CorkWall } from "@/components/CorkWall";
 import { PinCard } from "@/components/PinCard";
 import { ViewToggle, type View } from "@/components/ViewToggle";
 import { loadDirectoryPage, type DirectorySort } from "@/lib/pin-directory";
+import { sizedPhotoSrc } from "@/lib/photo-src";
 
 // Public, no authentication (brief section 6.1's spirit extended to a
 // browsable index rather than one pin at a time) — rate-limited the same
@@ -97,10 +98,10 @@ export default async function PinsDirectoryPage({ searchParams }: Props) {
           <ul className="mt-6 divide-y divide-neutral-200">
             {pins.map((pin) => (
               <li key={pin.number} className="flex items-start gap-3 py-4">
-                {pin.hasPhoto ? (
+                {pin.photoId ? (
                   // eslint-disable-next-line @next/next/no-img-element -- served through the same public per-pin photo route as /p/[number]
                   <img
-                    src={`/api/pins/${pin.number}/photo`}
+                    src={sizedPhotoSrc(`/api/pins/${pin.number}/photo`, 160, pin.photoId)}
                     alt={pin.title}
                     className="h-16 w-16 flex-shrink-0 rounded-md object-cover"
                   />

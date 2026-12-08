@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { downloadHoldingPhoto } from "@/lib/storage";
+import { photoResponse, requestedPhotoWidth } from "@/lib/photo-response";
 
 type Params = { params: Promise<{ itemId: string }> };
 
@@ -8,19 +8,15 @@ type Params = { params: Promise<{ itemId: string }> };
 // pin photo route: these are catalog pictures, not a per-pin scrape target, a
 // series page can show dozens at once (the 30/min budget would cut them off),
 // and the long cache below keeps repeat views off the server.
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const { itemId } = await params;
   if (!/^[a-z0-9]{10,40}$/i.test(itemId)) return new Response("Not found", { status: 404 });
 
   const item = await prisma.seriesItem.findUnique({ where: { id: itemId }, select: { imagePath: true } });
   if (!item?.imagePath) return new Response("Not found", { status: 404 });
 
-  const downloaded = await downloadHoldingPhoto(item.imagePath);
-  if (!downloaded) return new Response("Not found", { status: 404 });
-
   // A replaced image gets a new ?v= in the page's <img src>, so a long cache
-  // is safe; an admin removal 404s at the page level immediately.
-  return new Response(downloaded.data, {
-    headers: { "Content-Type": downloaded.contentType, "Cache-Control": "public, max-age=3600" },
-  });
+  // is safe (now on Vercel's CDN too); an admin removal 404s at the page
+  // level immediately.
+  return photoResponse(item.imagePath, requestedPhotoWidth(request.url), "public, max-age=3600, s-maxage=3600");
 }

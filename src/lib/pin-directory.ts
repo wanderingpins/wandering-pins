@@ -10,7 +10,8 @@ export type DirectoryPin = {
   number: number;
   title: string;
   description: string;
-  hasPhoto: boolean;
+  // The current holder's front photo id (it versions the photo URL), or null.
+  photoId: string | null;
   holderDisplayName: string | null;
   verifiedCount: number;
   registeredAt: Date;
@@ -41,7 +42,7 @@ async function loadAllDirectoryPins(): Promise<DirectoryPin[]> {
           user: { select: { username: true, showNamePublicly: true } },
           title: { select: { title: true, description: true } },
           photos: { where: { kind: "FRONT" }, select: { id: true }, take: 1 },
-          checkIns: { select: { verified: true } },
+          checkIns: { where: { verified: true }, select: { id: true } },
         },
       },
     },
@@ -54,14 +55,14 @@ async function loadAllDirectoryPins(): Promise<DirectoryPin[]> {
   return listed.map((pin) => {
     const openHolding = pin.holdings.find((h) => h.releasedAt === null);
     const verifiedCount = pin.holdings.reduce(
-      (sum, h) => sum + (h.verified ? 1 : 0) + h.checkIns.filter((c) => c.verified).length,
+      (sum, h) => sum + (h.verified ? 1 : 0) + h.checkIns.length,
       0
     );
     return {
       number: pin.number,
       title: openHolding?.title?.title.trim() || "Untitled Pin",
       description: openHolding?.title?.description?.trim() || "",
-      hasPhoto: !!openHolding?.photos[0],
+      photoId: openHolding?.photos[0]?.id ?? null,
       holderDisplayName: openHolding ? resolveHolderDisplayName(openHolding.user) : null,
       verifiedCount,
       registeredAt: pin.createdAt,

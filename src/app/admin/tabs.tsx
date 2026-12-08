@@ -1,3 +1,4 @@
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -50,7 +51,7 @@ export async function PhotosTab() {
             <li key={h.id} className="flex gap-3 rounded-lg border border-neutral-200 p-3">
               {photo ? (
                 // eslint-disable-next-line @next/next/no-img-element -- the same public route /pins uses
-                <img src={`/api/pins/${h.pin.number}/photo`} alt="" className="size-24 flex-shrink-0 rounded object-cover" />
+                <img src={sizedPhotoSrc(`/api/pins/${h.pin.number}/photo`, 160)} alt="" className="size-24 flex-shrink-0 rounded object-cover" />
               ) : (
                 <div className="flex size-24 flex-shrink-0 items-center justify-center rounded bg-neutral-100 text-xs text-neutral-500">
                   No photo
@@ -116,7 +117,7 @@ export async function SeriesTab() {
   const images = [
     ...itemImages.map((i) => ({
       key: `item-${i.id}`,
-      src: `/api/series-items/${i.id}/image?v=${i.imageAddedAt?.getTime() ?? 0}`,
+      src: sizedPhotoSrc(`/api/series-items/${i.id}/image`, 320, i.imageAddedAt?.getTime() ?? 0),
       seriesId: i.seriesId,
       title: `${i.series.name}: ${i.label}`,
       imageBy: i.imageBy,
@@ -125,7 +126,7 @@ export async function SeriesTab() {
     })),
     ...boxImages.map((s) => ({
       key: `box-${s.id}`,
-      src: `/api/series/${s.id}/box-image?v=${s.boxImageAddedAt?.getTime() ?? 0}`,
+      src: sizedPhotoSrc(`/api/series/${s.id}/box-image`, 320, s.boxImageAddedAt?.getTime() ?? 0),
       seriesId: s.id,
       title: `${s.name}: the blind box`,
       imageBy: s.boxImageBy,

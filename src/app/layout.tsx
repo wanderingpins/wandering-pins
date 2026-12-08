@@ -17,21 +17,27 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
 });
 
-// Handwriting for the pin description on its torn binder-paper note.
+// Handwriting for the pin description on its torn binder-paper note. This,
+// Titan One and Geist Mono are only used on some pages, so they are not
+// preloaded on every page (preload: false); the browser fetches them when a
+// page actually uses them.
 const caveat = Caveat({
   variable: "--font-handwriting",
+  preload: false,
   subsets: ["latin"],
 });
 
 // Chunky, kid's-coloring-page lettering for the "Where I've Wandered" heading.
 const titanOne = Titan_One({
   variable: "--font-titan",
+  preload: false,
   weight: "400",
   subsets: ["latin"],
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
+  preload: false,
   subsets: ["latin"],
 });
 

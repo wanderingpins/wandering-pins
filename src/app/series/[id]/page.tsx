@@ -1,3 +1,4 @@
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
@@ -99,7 +100,7 @@ export default async function SeriesDetailPage({ params, searchParams }: Props) 
   const myPinPhotoSrc = new Map(
     myHoldings
       .filter((h) => h.photos.length > 0)
-      .map((h) => [h.pinId, `/api/holdings/${h.id}/photos/${h.photos[0].id}`] as const)
+      .map((h) => [h.pinId, sizedPhotoSrc(`/api/holdings/${h.id}/photos/${h.photos[0].id}`, 480)] as const)
   );
 
   // Only offer to link linkPin if the viewer holds it — cosmetic pre-check for
@@ -156,7 +157,7 @@ export default async function SeriesDetailPage({ params, searchParams }: Props) 
     const ownClaim = viewerId ? item.claims.find((c) => c.userId === viewerId) : undefined;
     const has = subject ? item.claims.some((c) => c.userId === subject.userId) : true;
     const seriesSrc = item.imagePath
-      ? `/api/series-items/${item.id}/image?v=${item.imageAddedAt?.getTime() ?? 0}`
+      ? sizedPhotoSrc(`/api/series-items/${item.id}/image`, 480, item.imageAddedAt?.getTime() ?? 0)
       : undefined;
     // On your own checklist, a design linked to one of your pins shows YOUR
     // pin's photo (just for you). Everyone else sees the series picture.
@@ -284,7 +285,7 @@ export default async function SeriesDetailPage({ params, searchParams }: Props) 
               <PushPin color="#B13F3A" className="-top-2 left-1/2 z-10 -translate-x-1/2" />
               {/* eslint-disable-next-line @next/next/no-img-element -- public series image route */}
               <img
-                src={`/api/series/${series.id}/box-image?v=${series.boxImageAddedAt?.getTime() ?? 0}`}
+                src={sizedPhotoSrc(`/api/series/${series.id}/box-image`, 640, series.boxImageAddedAt?.getTime() ?? 0)}
                 alt={`The unopened ${series.name} blind box`}
                 className="aspect-square w-full object-cover"
               />

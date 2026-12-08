@@ -35,6 +35,7 @@ import { PinPhotoWidget } from "@/components/PinPhotoWidget";
 import { PinNote } from "@/components/PinNote";
 import { EditOnly, EditPinSticker, PinEditProvider } from "@/components/PinEditMode";
 import { TornPaper } from "@/components/TornPaper";
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import { BackButton } from "@/components/BackButton";
 import { VerifyLocationButton } from "@/components/VerifyLocationButton";
 import { verifyHoldingLocation } from "@/app/holdings/[holdingId]/actions";
@@ -49,6 +50,15 @@ import { verifyCheckInLocation } from "@/app/holdings/[holdingId]/checkin-action
 // The sticker's code never appears in this page's output for anyone except
 // the pin's current holder — see Sticker in schema.prisma.
 export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scanCode?: string }) {
+  // The pin and the visitor's sign-in check don't depend on each other, so
+  // they run side by side instead of one after the other.
+  //
+  // Auth is best-effort — this is the public funnel page, so a signed-in
+  // visitor's stalled auth check must never stall the page itself. Failing
+  // open to "anonymous" just means the CTA below defaults to "Claim this pin"
+  // instead of "Log a trade"/pending-claim messaging, and no inline "add
+  // details" widgets render, for this one request.
+  const claimsPromise = getAuthClaims(BEST_EFFORT_AUTH_TIMEOUT_MS);
   const pin = await prisma.pin.findUnique({
     where: { number: pinNumber },
     include: {
@@ -89,12 +99,7 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
   // claiming). A pending claim on the same pin can coexist and is handled
   // separately below.
   const openHolding = confirmedHoldings.find((h) => h.releasedAt === null);
-  // Best-effort — this is the public funnel page, so a signed-in visitor's
-  // stalled auth check must never stall the page itself. Failing open to
-  // "anonymous" just means the CTA below defaults to "Claim this pin"
-  // instead of "Log a trade"/pending-claim messaging, and no inline "add
-  // details" widgets render, for this one request.
-  const claims = await getAuthClaims(BEST_EFFORT_AUTH_TIMEOUT_MS);
+  const claims = await claimsPromise;
   const isCurrentHolder = !!claims && claims.sub === openHolding?.userId;
 
   // Privacy (PinHolding.isPrivate / regionOnly): every place and name below
@@ -276,7 +281,7 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
                   hasPublicPhoto && (
                     <PinPhotoFrame pinColor={photoPinColor}>
                       {/* eslint-disable-next-line @next/next/no-img-element -- served through a dedicated public route, not a static asset next/image can optimize */}
-                      <img src={`/api/pins/${pin.number}/photo`} alt={publicTitle} className="size-56 object-cover" />
+                      <img src={sizedPhotoSrc(`/api/pins/${pin.number}/photo`, 480, frontPhotoId)} alt={publicTitle} className="size-56 object-cover" />
                     </PinPhotoFrame>
                   )
                 )}

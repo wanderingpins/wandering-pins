@@ -1,5 +1,6 @@
 "use client";
 
+import { sizedPhotoSrc } from "@/lib/photo-src";
 import { startTransition, useActionState, useRef, useState } from "react";
 import { useEditMode } from "@/components/PinEditMode";
 import { JournalPhoto } from "@/components/JournalPhoto";
@@ -127,7 +128,7 @@ export function InlineHoldingDetails({
             <ul className="flex flex-wrap gap-4 pt-2">
               {photos.map((photo) => (
                 <li key={photo.id}>
-                  <JournalPhoto src={`/api/holdings/${holdingId}/photos/${photo.id}`} tilt={journalPhotoTilt(photo.id)} />
+                  <JournalPhoto src={sizedPhotoSrc(`/api/holdings/${holdingId}/photos/${photo.id}`, 320)} tilt={journalPhotoTilt(photo.id)} />
                 </li>
               ))}
             </ul>
@@ -179,7 +180,7 @@ export function InlineHoldingDetails({
             <ul className="flex flex-wrap gap-4 pt-2">
               {photos.map((photo) => (
                 <li key={photo.id}>
-                  <JournalPhoto src={`/api/holdings/${holdingId}/photos/${photo.id}`} tilt={journalPhotoTilt(photo.id)}>
+                  <JournalPhoto src={sizedPhotoSrc(`/api/holdings/${holdingId}/photos/${photo.id}`, 320)} tilt={journalPhotoTilt(photo.id)}>
                   <form action={deletePhoto.bind(null, holdingId, photo.id)} className="absolute right-1 top-1">
                     <button
                       type="submit"

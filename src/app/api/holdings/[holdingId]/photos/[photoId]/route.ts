@@ -1,6 +1,6 @@
 import { getAuthClaims } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { downloadHoldingPhoto } from "@/lib/storage";
+import { photoResponse, requestedPhotoWidth } from "@/lib/photo-response";
 import { BEST_EFFORT_AUTH_TIMEOUT_MS } from "@/lib/with-timeout";
 
 type Params = { params: Promise<{ holdingId: string; photoId: string }> };
@@ -9,7 +9,7 @@ type Params = { params: Promise<{ holdingId: string; photoId: string }> };
 // rather than redirecting to a signed storage URL — a signed URL would
 // itself be a shareable "direct asset URL" that bypasses this check for
 // its lifetime, which the brief's DoD explicitly rules out.
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const { holdingId, photoId } = await params;
 
   // Best-effort: a timeout here just means this one image fails to load
@@ -28,15 +28,8 @@ export async function GET(_request: Request, { params }: Params) {
     return new Response("Not found", { status: 404 });
   }
 
-  const downloaded = await downloadHoldingPhoto(photo.url);
-  if (!downloaded) {
-    return new Response("Not found", { status: 404 });
-  }
-
-  return new Response(downloaded.data, {
-    headers: {
-      "Content-Type": downloaded.contentType,
-      "Cache-Control": "private, max-age=60",
-    },
-  });
+  // A photo id never points at different bytes (a replaced photo gets a new
+  // id), so the owner's browser can keep it for an hour; `private` keeps it
+  // out of shared caches.
+  return photoResponse(photo.url, requestedPhotoWidth(request.url), "private, max-age=3600");
 }

@@ -6,7 +6,7 @@ function pin(overrides: Partial<DirectoryPin>): DirectoryPin {
     number: 1,
     title: "Untitled Pin",
     description: "",
-    hasPhoto: false,
+    photoId: null,
     holderDisplayName: "tim",
     verifiedCount: 0,
     registeredAt: new Date("2024-01-01"),

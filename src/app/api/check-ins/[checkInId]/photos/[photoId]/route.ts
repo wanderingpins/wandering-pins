@@ -1,6 +1,6 @@
 import { getAuthClaims } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { downloadHoldingPhoto } from "@/lib/storage";
+import { photoResponse, requestedPhotoWidth } from "@/lib/photo-response";
 import { BEST_EFFORT_AUTH_TIMEOUT_MS } from "@/lib/with-timeout";
 
 type Params = { params: Promise<{ checkInId: string; photoId: string }> };
@@ -8,7 +8,7 @@ type Params = { params: Promise<{ checkInId: string; photoId: string }> };
 // Same auth-gated streaming pattern as
 // src/app/api/holdings/[holdingId]/photos/[photoId]/route.ts — never a
 // signed storage URL, so this check runs on every request, not just once.
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
   const { checkInId, photoId } = await params;
 
   // Best-effort: a timeout here just means this one image fails to load
@@ -26,15 +26,6 @@ export async function GET(_request: Request, { params }: Params) {
     return new Response("Not found", { status: 404 });
   }
 
-  const downloaded = await downloadHoldingPhoto(photo.url);
-  if (!downloaded) {
-    return new Response("Not found", { status: 404 });
-  }
-
-  return new Response(downloaded.data, {
-    headers: {
-      "Content-Type": downloaded.contentType,
-      "Cache-Control": "private, max-age=60",
-    },
-  });
+  // Same caching as the holding photo route: a photo id never changes bytes.
+  return photoResponse(photo.url, requestedPhotoWidth(request.url), "private, max-age=3600");
 }

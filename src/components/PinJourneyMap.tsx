@@ -1,68 +1,46 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Map, Marker, Popup, LngLatBounds } from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { ensureMapWorkerConfigured, getMapStyleUrl } from "@/lib/map-config";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import type { JourneyPoint } from "@/components/PinJourneyMapCanvas";
 
-export type JourneyPoint = {
-  lat: number;
-  lng: number;
-  label: string;
-};
+export type { JourneyPoint };
+
+// maplibre-gl is by far the biggest thing on the pin page (~800 KB of
+// JavaScript before gzip, plus a 470 KB worker). It used to be in the page's
+// main bundle, so a stranger who had just scanned a sticker downloaded and
+// parsed all of it before the page became interactive — even when the map was
+// below the fold on their phone. Now the page renders a same-sized placeholder
+// and fetches the map only when it comes within 400px of the screen.
+const MapCanvas = dynamic(
+  () => import("@/components/PinJourneyMapCanvas").then((m) => m.PinJourneyMapCanvas),
+  { ssr: false, loading: () => <MapPlaceholder /> }
+);
 
 export function PinJourneyMap({ points }: { points: JourneyPoint[] }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<Map | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
 
   useEffect(() => {
-    if (!containerRef.current || points.length === 0) return;
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-    ensureMapWorkerConfigured();
-    const map = new Map({
-      container: containerRef.current,
-      style: getMapStyleUrl(),
-      center: [points[0].lng, points[0].lat],
-      zoom: 3,
-    });
-    mapRef.current = map;
+  return <div ref={ref}>{near ? <MapCanvas points={points} /> : <MapPlaceholder />}</div>;
+}
 
-    map.on("load", () => {
-      for (const point of points) {
-        new Marker().setLngLat([point.lng, point.lat]).setPopup(
-          new Popup({ offset: 24 }).setText(point.label)
-        ).addTo(map);
-      }
-
-      if (points.length > 1) {
-        map.addSource("journey-line", {
-          type: "geojson",
-          data: {
-            type: "Feature",
-            properties: {},
-            geometry: {
-              type: "LineString",
-              coordinates: points.map((p) => [p.lng, p.lat]),
-            },
-          },
-        });
-        map.addLayer({
-          id: "journey-line",
-          type: "line",
-          source: "journey-line",
-          paint: { "line-color": "#b85a24", "line-width": 3, "line-dasharray": [2, 2] },
-        });
-      }
-
-      const bounds = points.reduce(
-        (b, p) => b.extend([p.lng, p.lat]),
-        new LngLatBounds([points[0].lng, points[0].lat], [points[0].lng, points[0].lat])
-      );
-      map.fitBounds(bounds, { padding: 48, maxZoom: 10 });
-    });
-
-    return () => map.remove();
-  }, [points]);
-
-  return <div ref={containerRef} className="h-96 w-full rounded-lg" />;
+// Same size as the map, so nothing below it jumps when the map arrives.
+function MapPlaceholder() {
+  return <div className="h-96 w-full rounded-lg bg-[#e8dcc0]" aria-hidden />;
 }
