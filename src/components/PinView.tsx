@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getAuthClaims } from "@/lib/auth";
+import { getAuthClaims, isAdminEmail } from "@/lib/auth";
 import { BEST_EFFORT_AUTH_TIMEOUT_MS } from "@/lib/with-timeout";
 import {
   acquisitionKicker,
@@ -415,6 +415,18 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
               <PinJourneyMap points={points} />
             </MapFrame>
           </div>
+
+          {/* The printable journal (src/app/p/[number]/journal): for anyone
+              who has held this pin, once paid plans exist. Admins only until
+              then. */}
+          {canEdit && isAdminEmail(claims?.email) && (
+            <p className="mt-3 text-center text-sm">
+              <Link href={`/p/${pin.number}/journal`} className="font-medium text-accent hover:underline">
+                📔 Make a printable journal (A5 PDF)
+              </Link>
+              <span className="text-neutral-500"> · admin preview</span>
+            </p>
+          )}
 
           <PinJourneyTimeline
             lines={timelineLines}
