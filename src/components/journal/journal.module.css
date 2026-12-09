@@ -612,6 +612,78 @@
   pointer-events: none;
 }
 
+/* ---------- The whole-collection book (My pins → Printable journal) ---------- */
+
+.collectionCover {
+  padding-top: 150px;
+  text-align: center;
+}
+
+.collectionPhoto {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  width: 124px;
+  margin-left: -62px;
+  transform: rotate(-3deg);
+}
+
+.collectionPhoto img {
+  width: 108px;
+  height: 108px;
+  object-fit: cover;
+}
+
+.collectionNote {
+  margin: 28px 24px 0;
+  text-align: center;
+  font: 500 13px/1.5 var(--body);
+  color: var(--muted);
+}
+
+.contents {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contentsEntry {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 0;
+  font: 500 14px/1.35 var(--body);
+  color: var(--ink);
+}
+
+.contentsLabel {
+  flex-shrink: 0;
+  font: 700 11px var(--body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rust);
+}
+
+.contentsTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contentsDots {
+  flex: 1;
+  min-width: 16px;
+  border-bottom: 1.5px dotted var(--rule);
+  transform: translateY(-4px);
+}
+
+.contentsPage {
+  flex-shrink: 0;
+  font: 700 18px/1 var(--hand);
+  color: var(--navy);
+}
+
 @media screen and (max-width: 620px) {
   .pages {
     zoom: 0.62;

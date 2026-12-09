@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AcquiredVia } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireAppUser } from "@/lib/auth";
+import { isAdminEmail, requireAppUser } from "@/lib/auth";
+import { ProfileCard } from "@/components/ProfileCard";
 import { formatAcquisition } from "@/lib/timeline";
 import { PRIVATE_PLACE_LABEL, publicPlace } from "@/lib/public-pin";
 import { CorkWall } from "@/components/CorkWall";
@@ -31,6 +32,20 @@ export default async function MyPinsPage({ searchParams }: Props) {
   const currentlyHave = holdings.filter((h) => h.releasedAt === null && !h.pending);
   const pendingClaims = holdings.filter((h) => h.pending);
   const everHad = holdings.filter((h) => !h.pending);
+
+  // Counted per pin, not per holding: a pin you had twice is still one pin.
+  const nowPins = new Set(currentlyHave.map((h) => h.pinId));
+  const counts = {
+    now: nowPins.size,
+    tradedAway: new Set(everHad.map((h) => h.pinId).filter((id) => !nowPins.has(id))).size,
+    waiting: new Set(pendingClaims.map((h) => h.pinId)).size,
+  };
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ") || user.username!;
+  // The file name inside the path changes with every new photo, so it makes a
+  // good cache version.
+  const avatarSrc = user.avatarPath
+    ? sizedPhotoSrc("/api/me/avatar", 160, user.avatarPath.split("/").pop()?.replace(/\.jpg$/, ""))
+    : null;
 
   // "Current location" for a released holding means wherever the pin is
   // now — which may belong to a different stint of this same user's, a
@@ -104,9 +119,18 @@ export default async function MyPinsPage({ searchParams }: Props) {
   return (
     <main className="pb-10">
       <div className="mx-auto max-w-2xl px-4 pt-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <ProfileCard
+          name={name}
+          username={user.username!}
+          avatarSrc={avatarSrc}
+          counts={counts}
+          plan="Free plan"
+          exportsUnlocked={isAdminEmail(user.email)}
+        />
+
+        <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-4">
-            <h1 className="text-2xl font-semibold">My pins</h1>
+            <h2 className="text-2xl font-semibold">My pins</h2>
             <Link href="/series#mine" className="text-sm text-accent hover:underline">
               My series &rarr;
             </Link>

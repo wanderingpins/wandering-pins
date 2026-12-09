@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { guessColumns, importRows, toDollars, toHow, toIsoDate } from "@/lib/bulk-import";
+import { parseCsv, toCsv } from "@/lib/csv";
+import { collectionCsv, EXPORT_COLUMNS, type ExportHolding } from "@/lib/collection-export";
+
+describe("parseCsv", () => {
+  it("reads quotes, commas and line breaks inside cells", () => {
+    const rows = parseCsv('﻿Name,Notes\r\n"Castle, gold","Said ""hi""\nthen left"\r\n\r\nTiki,\n');
+    expect(rows).toEqual([
+      ["Name", "Notes"],
+      ["Castle, gold", 'Said "hi"\nthen left'],
+      ["Tiki", ""],
+    ]);
+  });
+
+  it("reads tab- and semicolon-separated files too", () => {
+    expect(parseCsv("Name\tDate\nCastle\t2024-01-02")).toEqual([["Name", "Date"], ["Castle", "2024-01-02"]]);
+    expect(parseCsv("Name;Price\nCastle;14,99")).toEqual([["Name", "Price"], ["Castle", "14,99"]]);
+  });
+
+  it("reads back what toCsv writes", () => {
+    const rows = [["a", 'b "c"', "line\nbreak"], ["=SUM(A1)", "1", ""]];
+    expect(parseCsv(toCsv(rows))).toEqual([["a", 'b "c"', "line\nbreak"], ["'=SUM(A1)", "1", ""]]);
+  });
+});
+
+describe("guessColumns", () => {
+  it("finds the usual column names", () => {
+    const map = guessColumns(["Pin ID", "Pin Name", "Description", "Date Acquired", "Purchase Location", "Price Paid", "Est. Value"]);
+    expect(map).toEqual({ name: 1, description: 2, how: null, when: 3, where: 4, paid: 5, value: 6 });
+  });
+
+  it("reads our own export back", () => {
+    const map = guessColumns([...EXPORT_COLUMNS]);
+    expect(map.name).toBe(EXPORT_COLUMNS.indexOf("Name"));
+    expect(map.how).toBe(EXPORT_COLUMNS.indexOf("How you got it"));
+    expect(map.when).toBe(EXPORT_COLUMNS.indexOf("Date you got it"));
+    expect(map.where).toBe(EXPORT_COLUMNS.indexOf("Where you got it"));
+    expect(map.paid).toBe(EXPORT_COLUMNS.indexOf("Price paid"));
+    expect(map.value).toBe(EXPORT_COLUMNS.indexOf("Value"));
+  });
+
+  it("uses each column once and leaves the rest empty", () => {
+    expect(guessColumns(["Date", "Date"])).toMatchObject({ when: 0, name: null, where: null });
+    expect(guessColumns(["Colour", "Size"])).toEqual({ name: null, description: null, how: null, when: null, where: null, paid: null, value: null });
+  });
+});
+
+describe("cell cleanup", () => {
+  it("reads how you got it", () => {
+    expect(toHow("Bought")).toBe("BOUGHT");
+    expect(toHow("purchased at the park")).toBe("BOUGHT");
+    expect(toHow("Traded for it")).toBe("TRADED");
+    expect(toHow("Gift from Mom")).toBe("GIFT");
+    expect(toHow("found it")).toBe("FOUND");
+    expect(toHow("mystery box")).toBe("OTHER");
+    expect(toHow("  ")).toBe("");
+  });
+
+  it("reads dates in common shapes", () => {
+    expect(toIsoDate("2024-06-05")).toBe("2024-06-05");
+    expect(toIsoDate("2024-06-05 14:30:00")).toBe("2024-06-05");
+    expect(toIsoDate("6/5/2024")).toBe("2024-06-05");
+    expect(toIsoDate("06/05/24")).toBe("2024-06-05");
+    expect(toIsoDate("June 5, 2024")).toBe("2024-06-05");
+    expect(toIsoDate("5th Jun 2024")).toBe("2024-06-05");
+    expect(toIsoDate("June 2024")).toBe("2024-06-01");
+    expect(toIsoDate("2024")).toBe("2024-01-01");
+    expect(toIsoDate("2/30/2024")).toBe("");
+    expect(toIsoDate("someday")).toBe("");
+  });
+
+  it("reads prices", () => {
+    expect(toDollars("$14.99")).toBe("14.99");
+    expect(toDollars("14,99 €")).toBe("14.99");
+    expect(toDollars("$1,250")).toBe("1250");
+    expect(toDollars("USD 20")).toBe("20");
+    expect(toDollars("free?")).toBe("");
+  });
+});
+
+describe("importRows", () => {
+  it("turns file rows into table rows and skips empty ones", () => {
+    const map = guessColumns(["Name", "Date Acquired", "Location", "How", "Price"]);
+    const rows = importRows(
+      [
+        ["Castle", "June 2024", "Orlando, FL", "bought", "$14"],
+        ["", "", "", "", ""],
+        ["Tiki", "", "", "trade", ""],
+      ],
+      map
+    );
+    expect(rows).toEqual([
+      { name: "Castle", description: "", how: "BOUGHT", when: "2024-06-01", where: "Orlando, FL", paid: "14", value: "" },
+      { name: "Tiki", description: "", how: "TRADED", when: "", where: "", paid: "", value: "" },
+    ]);
+  });
+
+  it("round-trips our own export", () => {
+    const holding: ExportHolding = {
+      pinNumber: 7,
+      acquiredAt: new Date("2025-03-09T00:00:00Z"),
+      acquiredVia: "GIFT",
+      placeLabel: "Denver, Colorado, United States",
+      releasedAt: null,
+      title: "Hanging Lake",
+      description: "Teal, with a trout",
+      story: "From my sister",
+      releaseDate: null,
+      releasePlace: null,
+      paidCents: null,
+      valueCents: 2500,
+      stops: 3,
+      photos: 2,
+      series: "Colorado Trails",
+      nowAt: "Denver, Colorado, United States",
+      stickerCode: "ABC123",
+    };
+    const [header, ...rows] = parseCsv(collectionCsv([holding]));
+    expect(importRows(rows, guessColumns(header))).toEqual([
+      {
+        name: "Hanging Lake",
+        description: "Teal, with a trout",
+        how: "GIFT",
+        when: "2025-03-09",
+        where: "Denver, Colorado, United States",
+        paid: "",
+        value: "25",
+      },
+    ]);
+  });
+});
+
+describe("collectionCsv", () => {
+  it("shows a traded-away pin's let-go details and hides its old sticker code", () => {
+    const csv = collectionCsv([
+      {
+        pinNumber: 3,
+        acquiredAt: new Date("2024-01-02T00:00:00Z"),
+        acquiredVia: "BOUGHT",
+        placeLabel: "Orlando, Florida, United States",
+        releasedAt: new Date("2025-05-06T00:00:00Z"),
+        title: null,
+        description: null,
+        story: null,
+        releaseDate: null,
+        releasePlace: "Tokyo, Japan",
+        paidCents: 1499,
+        valueCents: null,
+        stops: 1,
+        photos: 0,
+        series: null,
+        nowAt: "Somewhere private",
+        stickerCode: "OLD999",
+      },
+    ]);
+    const [header, row] = parseCsv(csv);
+    const at = (name: (typeof EXPORT_COLUMNS)[number]) => row[header.indexOf(name)];
+    expect(at("Status")).toBe("Traded away");
+    expect(at("Date you let it go")).toBe("2025-05-06");
+    expect(at("Where you let it go")).toBe("Tokyo, Japan");
+    expect(at("Price paid")).toBe("14.99");
+    expect(at("Sticker code")).toBe("");
+    expect(at("Link")).toBe("https://www.wanderingpins.com/p/3");
+  });
+});

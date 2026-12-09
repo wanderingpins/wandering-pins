@@ -279,3 +279,46 @@ export function EndPage({ journal }: { journal: Journal }) {
     </>
   );
 }
+
+/** The first page of the whole-collection book. */
+export function CollectionCoverPage({
+  name,
+  photoSrc,
+  stats,
+  span,
+}: {
+  name: string;
+  photoSrc: string | null;
+  stats: Stat[];
+  /** e.g. "June 2024 – December 2026". */
+  span: string;
+}) {
+  return (
+    <>
+      {photoSrc && (
+        <figure className={cx(styles.polaroid, styles.collectionPhoto)}>
+          <span aria-hidden="true" className={styles.tape} style={{ left: 32, transform: "rotate(-6deg)" }} />
+          {/* eslint-disable-next-line @next/next/no-img-element -- private photo route, needs the visitor's cookie */}
+          <img src={photoSrc} alt="" width={108} height={108} />
+        </figure>
+      )}
+      <header className={styles.collectionCover} style={photoSrc ? undefined : { paddingTop: 110 }}>
+        <p className={styles.journeyOf}>the pin collection of</p>
+        <h1 className={cx(styles.coverTitle, name.length > 22 && styles.coverTitleLong)}>{name}</h1>
+        <svg width="170" height="10" viewBox="0 0 170 10" aria-hidden="true" className={styles.swoosh}>
+          <path d="M3 7 C 50 1, 115 1, 167 6" fill="none" stroke="#d06a2e" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+        <p className={styles.coverMeta}>{span}</p>
+      </header>
+      <section aria-label="At a glance" className={styles.stats}>
+        {stats.map((s) => (
+          <p key={s.label + s.value} className={styles.stat}>
+            <strong>{s.value}</strong>
+            {s.label}
+          </p>
+        ))}
+      </section>
+      <p className={styles.collectionNote}>Each pin&apos;s journey starts on its own page, in the order they joined the collection.</p>
+    </>
+  );
+}

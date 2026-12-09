@@ -3,16 +3,17 @@ import { requireAppUser } from "@/lib/auth";
 import { BulkPinForm, MAX_BULK_PINS } from "@/components/BulkPinForm";
 
 // Add a whole stack of pins in one go — for a collector putting an existing
-// collection online. Same sticker-less pins as /pins/new, just many at once.
+// collection online, typed in, from photos, or from another site's export.
+// Same sticker-less pins as /pins/new, just many at once.
 export default async function BulkAddPinsPage() {
   const user = await requireAppUser("/pins/bulk");
 
   return (
-    <main className="mx-auto max-w-2xl px-4 py-16">
+    <main className="mx-auto max-w-6xl px-4 py-16">
       <h1 className="text-xl font-semibold">Add many pins at once</h1>
-      <p className="mt-2 text-sm text-neutral-600">
-        Pick a stack of photos and each one becomes a pin in your collection — up to {MAX_BULK_PINS} at a time.
-        Like{" "}
+      <p className="mt-2 max-w-2xl text-sm text-neutral-600">
+        One row per pin, up to {MAX_BULK_PINS} at a time. Add a stack of photos (each becomes a row), type rows in, or
+        import a spreadsheet from another collection site. Like{" "}
         <Link href="/pins/new" className="text-accent hover:underline">
           adding one pin
         </Link>

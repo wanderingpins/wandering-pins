@@ -104,6 +104,10 @@ model User {
   // Settings: "Always show my places as the state". Pre-ticks "Only show the
   // state" on every new place, and switching it on converts existing ones.
   placesRegionOnly Boolean  @default(false) @map("places_region_only")
+  // Profile photo (added 2026-12-09): a storage path in the private
+  // holding-photos bucket (avatars/{id}/...), served only to this user by
+  // /api/me/avatar. Private like firstName/lastName: never on a public page.
+  avatarPath       String?  @map("avatar_path")
 
   holdings      PinHolding[]
   seriesCreated Series[]

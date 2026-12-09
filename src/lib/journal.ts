@@ -1,4 +1,4 @@
-import type { AcquiredVia, PhotoKind } from "@/generated/prisma/client";
+import type { AcquiredVia, PhotoKind, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { acquisitionKicker, CHECK_IN_KICKER, resolveHolderDisplayName } from "@/lib/timeline";
 import { PRIVATE_PLACE_LABEL, publicHolderName, publicPlace, type PlaceFields, type PublicPlace } from "@/lib/public-pin";
@@ -203,23 +203,38 @@ export function mapStops(journal: Journal): MapStop[] {
   return journal.stops.flatMap((s) => (s.at ? [{ n: s.n, name: s.name, place: s.place, lat: s.at.lat, lng: s.at.lng }] : []));
 }
 
-export async function loadJournal(pinNumber: number, viewerId: string): Promise<Journal | null> {
-  const pin = await prisma.pin.findUnique({
-    where: { number: pinNumber },
+// Everything a journal needs about a pin, for one pin or a whole collection.
+const JOURNAL_PIN_SELECT = {
+  id: true,
+  number: true,
+  holdings: {
+    orderBy: [{ acquiredAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
-      number: true,
-      holdings: {
-        orderBy: [{ acquiredAt: "asc" }, { id: "asc" }],
+      userId: true,
+      acquiredAt: true,
+      acquiredVia: true,
+      releasedAt: true,
+      pending: true,
+      verified: true,
+      isPrivate: true,
+      placeLabel: true,
+      lat: true,
+      lng: true,
+      regionOnly: true,
+      regionLabel: true,
+      regionLat: true,
+      regionLng: true,
+      user: { select: { username: true, showNamePublicly: true } },
+      title: { select: { title: true, description: true } },
+      note: { select: { body: true, isPublic: true } },
+      photos: { orderBy: { createdAt: "asc" }, select: { id: true, kind: true } },
+      checkIns: {
+        orderBy: { loggedAt: "asc" },
         select: {
           id: true,
-          userId: true,
-          acquiredAt: true,
-          acquiredVia: true,
-          releasedAt: true,
-          pending: true,
+          loggedAt: true,
           verified: true,
-          isPrivate: true,
           placeLabel: true,
           lat: true,
           lng: true,
@@ -227,46 +242,65 @@ export async function loadJournal(pinNumber: number, viewerId: string): Promise<
           regionLabel: true,
           regionLat: true,
           regionLng: true,
-          user: { select: { username: true, showNamePublicly: true } },
-          title: { select: { title: true, description: true } },
-          note: { select: { body: true, isPublic: true } },
-          photos: { orderBy: { createdAt: "asc" }, select: { id: true, kind: true } },
-          checkIns: {
-            orderBy: { loggedAt: "asc" },
-            select: {
-              id: true,
-              loggedAt: true,
-              verified: true,
-              placeLabel: true,
-              lat: true,
-              lng: true,
-              regionOnly: true,
-              regionLabel: true,
-              regionLat: true,
-              regionLng: true,
-              note: { select: { body: true } },
-              photos: { orderBy: { createdAt: "asc" }, select: { id: true } },
-            },
-          },
+          note: { select: { body: true } },
+          photos: { orderBy: { createdAt: "asc" }, select: { id: true } },
         },
       },
     },
-  });
-  if (!pin) return null;
+  },
+} satisfies Prisma.PinSelect;
 
-  const [prices, claim] = await Promise.all([
+type LoadedPin = Prisma.PinGetPayload<{ select: typeof JOURNAL_PIN_SELECT }>;
+
+type Prices = JournalExtras["prices"];
+
+async function extrasFor(viewerId: string, pinIds: string[]): Promise<{ prices: Prices; series: Map<string, string> }> {
+  const [prices, claims] = await Promise.all([
     prisma.holdingPrice.findMany({
-      where: { holding: { userId: viewerId, pinId: pin.id } },
+      where: { holding: { userId: viewerId, pinId: { in: pinIds } } },
       select: { holdingId: true, paidCents: true, valueCents: true },
     }),
-    prisma.seriesClaim.findFirst({
-      where: { linkedPinId: pin.id, userId: viewerId },
-      select: { seriesItem: { select: { series: { select: { name: true } } } } },
+    prisma.seriesClaim.findMany({
+      where: { linkedPinId: { in: pinIds }, userId: viewerId },
+      select: { linkedPinId: true, seriesItem: { select: { series: { select: { name: true } } } } },
     }),
   ]);
-
-  return buildJournal(pin, viewerId, {
+  return {
     prices: new Map(prices.map((p) => [p.holdingId, { paidCents: p.paidCents, valueCents: p.valueCents }])),
-    seriesName: claim?.seriesItem.series.name ?? null,
+    series: new Map(claims.flatMap((c) => (c.linkedPinId ? [[c.linkedPinId, c.seriesItem.series.name] as const] : []))),
+  };
+}
+
+function journalOf(pin: LoadedPin, viewerId: string, extras: { prices: Prices; series: Map<string, string> }) {
+  return buildJournal(pin, viewerId, { prices: extras.prices, seriesName: extras.series.get(pin.id) ?? null });
+}
+
+export async function loadJournal(pinNumber: number, viewerId: string): Promise<Journal | null> {
+  const pin = await prisma.pin.findUnique({ where: { number: pinNumber }, select: JOURNAL_PIN_SELECT });
+  if (!pin) return null;
+  return journalOf(pin, viewerId, await extrasFor(viewerId, [pin.id]));
+}
+
+/**
+ * Every pin in the viewer's collection as a journal, for the one-book export
+ * on My pins: the pins they have now, plus the ones they've let go when
+ * includeTraded. In the order they got them, oldest first.
+ */
+export async function loadCollectionJournals(viewerId: string, includeTraded: boolean): Promise<Journal[]> {
+  const pins = await prisma.pin.findMany({
+    where: {
+      holdings: { some: { userId: viewerId, pending: false, ...(includeTraded ? {} : { releasedAt: null }) } },
+    },
+    select: JOURNAL_PIN_SELECT,
   });
+  const extras = await extrasFor(viewerId, pins.map((p) => p.id));
+  const firstMine = (pin: LoadedPin) =>
+    Math.min(...pin.holdings.filter((h) => h.userId === viewerId && !h.pending).map((h) => h.acquiredAt.getTime()));
+  return pins
+    .map((pin) => ({ pin, since: firstMine(pin) }))
+    .sort((a, b) => a.since - b.since || a.pin.number - b.pin.number)
+    .flatMap(({ pin }) => {
+      const journal = journalOf(pin, viewerId, extras);
+      return journal ? [journal] : [];
+    });
 }

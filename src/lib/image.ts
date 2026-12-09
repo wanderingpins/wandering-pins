@@ -13,3 +13,10 @@ export async function processHoldingPhoto(input: Buffer): Promise<Buffer> {
     .jpeg({ quality: 85 })
     .toBuffer();
 }
+
+// A profile photo: the middle square at 400 x 400, which covers the 72 px
+// circle on My pins at any screen density. Metadata is stripped the same way.
+export const AVATAR_SIZE = 400;
+export async function processAvatarPhoto(input: Buffer): Promise<Buffer> {
+  return sharp(input).rotate().resize({ width: AVATAR_SIZE, height: AVATAR_SIZE, fit: "cover" }).jpeg({ quality: 85 }).toBuffer();
+}
