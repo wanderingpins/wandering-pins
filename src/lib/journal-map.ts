@@ -92,6 +92,30 @@ export type JournalMap = {
 type Size = { readonly width: number; readonly height: number };
 export type MapSizes = { globeWithCloseUp: Size; globe: Size; flat: Size; closeUp: Size };
 
+/**
+ * How to draw the stops. The defaults are one pin's journey: a single trail
+ * through the stops in order, and each marker showing its stop numbers.
+ * The profile maps on My pins (src/lib/profile-maps.ts) draw many pins at once.
+ */
+export type MapOptions = {
+  /**
+   * The trails to draw, each a run of stops in order (the same objects as in
+   * `stops`). Omitted: one trail through every stop. Empty: dots only.
+   */
+  trails?: MapStop[][];
+  /**
+   * "numbers": each marker shows its stops' numbers. "counts": stops sharing
+   * a number are one pin, and a marker shows how many pins it stands for
+   * when that's more than one (a plain dot when it's one).
+   */
+  markers?: "numbers" | "counts";
+  /**
+   * For screen readers, in place of the list of numbered stops. Follows
+   * "A cartoon map", e.g. "of where you got your pins: Denver (3), Boulder."
+   */
+  description?: string;
+};
+
 // Sizes in CSS px on the 559 x 794 px (A5) page.
 export const MAP_SIZES: MapSizes = {
   globeWithCloseUp: { width: 451, height: 268 },
@@ -108,6 +132,15 @@ export const WEB_MAP_SIZES: MapSizes = {
   globe: { width: 460, height: 340 },
   flat: { width: 460, height: 340 },
   closeUp: { width: 460, height: 250 },
+};
+
+// The maps on My pins (src/components/ProfileMapTabs.tsx), a little wider to
+// fill the profile card.
+export const PROFILE_MAP_SIZES: MapSizes = {
+  globeWithCloseUp: { width: 560, height: 320 },
+  globe: { width: 560, height: 400 },
+  flat: { width: 560, height: 360 },
+  closeUp: { width: 560, height: 260 },
 };
 
 /** Stops further apart than this get the globe instead of a flat map. */
@@ -347,10 +380,17 @@ function clusterStops(stops: MapStop[], project: (s: MapStop) => [number, number
   return clusters;
 }
 
-function markerText(cluster: Cluster): string {
+function markerText(cluster: Cluster, markers: "numbers" | "counts" = "numbers"): string {
+  if (markers === "counts") {
+    const pins = new Set(cluster.stops.map((s) => s.n)).size;
+    return pins > 1 ? String(pins) : "";
+  }
   const numbers = cluster.stops.map((s) => s.n);
   return numbers.length <= 2 ? numbers.join("·") : `${numbers[0]}·${numbers[1]}+`;
 }
+
+// A plain dot, for a place that stands for one pin on a profile map.
+const DOT_R = 6;
 
 function markerHalfWidth(text: string, r: number): number {
   return text.length <= 2 ? r + 3 : Math.max(r, text.length * 3.6 + 6) + 3;
@@ -446,7 +486,14 @@ function isSea(d: Drawing, x: number, y: number, margin: number): boolean {
 function decorate(
   d: Drawing,
   stops: MapStop[],
-  opts: { markerR: number; groupLabel?: { stops: MapStop[]; lines: string[] }; stickers: boolean; maxWaves: number }
+  opts: {
+    markerR: number;
+    groupLabel?: { stops: MapStop[]; lines: string[] };
+    stickers: boolean;
+    maxWaves: number;
+    trails: MapStop[][];
+    markers: "numbers" | "counts";
+  }
 ): { under: MapShape[]; over: MapShape[] } {
   const { projection, room } = d;
   const exact = geoPath(projection).digits(1);
@@ -454,13 +501,26 @@ function decorate(
   const under: MapShape[] = [];
   const over: MapShape[] = [];
 
+  // Every hop of every trail, in order.
+  const hops: [MapStop, MapStop][] = opts.trails.flatMap((trail) =>
+    trail.slice(1).map((stop, i): [MapStop, MapStop] => [trail[i], stop])
+  );
+  // Many pins' trails at once stay thin, so the map doesn't turn to string.
+  const busy = opts.trails.length > 3;
+
   // Trail: great-circle hops, which come out curved on the globe.
-  for (let i = 1; i < stops.length; i++) {
-    const a = lngLat(stops[i - 1]);
-    const b = lngLat(stops[i]);
+  for (const [from, to] of hops) {
+    const a = lngLat(from);
+    const b = lngLat(to);
     if (geoDistance(a, b) < 1e-4) continue;
     const path = exact({ type: "LineString", coordinates: [a, b] });
-    if (path) under.push({ kind: "path", d: path, stroke: RUST, strokeWidth: 3, dotted: true });
+    if (path) {
+      under.push(
+        busy
+          ? { kind: "path", d: path, stroke: RUST, strokeWidth: 2.2, dotted: true, opacity: 0.75 }
+          : { kind: "path", d: path, stroke: RUST, strokeWidth: 3, dotted: true }
+      );
+    }
     const along = geoInterpolate(a, b);
     for (let t = 0; t <= 1; t += 0.05) {
       const p = projection(along(t));
@@ -468,29 +528,37 @@ function decorate(
     }
   }
 
-  // Markers first: they're never covered.
-  const grouped = new Set(opts.groupLabel?.stops.map((s) => s.n) ?? []);
+  // Markers first: they're never covered. Stops are told apart by identity:
+  // on a profile map several stops share a number (one pin's).
+  const grouped = new Set<MapStop>(opts.groupLabel?.stops ?? []);
   const clusters = clusterStops(stops, project);
+  const markerTexts = new Map(clusters.map((c) => [c, markerText(c, opts.markers)]));
+  const markerR = (c: Cluster) =>
+    opts.markers === "counts" && !markerTexts.get(c)
+      ? DOT_R
+      : c.stops.every((s) => grouped.has(s))
+        ? Math.min(opts.markerR, 7)
+        : opts.markerR;
   for (const c of clusters) {
-    const r = c.stops.every((s) => grouped.has(s.n)) ? Math.min(opts.markerR, 7) : opts.markerR;
-    const text = markerText(c);
+    const r = markerR(c);
+    const text = markerTexts.get(c)!;
     const half = markerHalfWidth(text, r);
     room.take({ x0: c.x - half, y0: c.y - r - 3, x1: c.x + half, y1: c.y + r + 3 });
     over.push({ kind: "marker", x: round1(c.x), y: round1(c.y), text, r });
   }
 
   // A little plane on a long hop, pointing along it.
-  let longest = -1;
+  let longest: [MapStop, MapStop] | null = null;
   let longestMiles = 0;
-  for (let i = 1; i < stops.length; i++) {
-    const m = milesBetween(stops[i - 1], stops[i]);
+  for (const hop of hops) {
+    const m = milesBetween(hop[0], hop[1]);
     if (m > longestMiles) {
       longestMiles = m;
-      longest = i;
+      longest = hop;
     }
   }
-  if (longest > 0 && longestMiles > 900) {
-    const along = geoInterpolate(lngLat(stops[longest - 1]), lngLat(stops[longest]));
+  if (longest && longestMiles > 900) {
+    const along = geoInterpolate(lngLat(longest[0]), lngLat(longest[1]));
     const mid = projection(along(0.5));
     const p = projection(along(0.46));
     const q = projection(along(0.54));
@@ -506,11 +574,11 @@ function decorate(
   // Place labels. Stops in the close-up group share one label instead.
   const labels: MapShape[] = [];
   for (const c of clusters) {
-    const own = c.stops.filter((s) => !grouped.has(s.n));
+    const own = c.stops.filter((s) => !grouped.has(s));
     if (!own.length) continue;
     const names = [...new Set(own.map((s) => s.name))];
     const text = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
-    const half = markerHalfWidth(markerText(c), opts.markerR);
+    const half = markerHalfWidth(markerTexts.get(c)!, markerR(c));
     labels.push(...placeLabel(room, c.x, c.y, half - 3, [{ text, size: 19, tone: "ink" }]));
   }
   if (opts.groupLabel) {
@@ -604,16 +672,21 @@ function decorate(
   return { under, over };
 }
 
-function describe(stops: MapStop[], what: string): string {
+function describe(stops: MapStop[], what: string, options: Drawn): string {
+  if (options.description) return `${what} ${options.description}`;
   return `${what}, with the pin's stops: ${stops.map((s) => `${s.n} ${s.name}`).join(", ")}.`;
 }
+
+/** MapOptions with the defaults filled in. */
+type Drawn = { trails: MapStop[][]; markers: "numbers" | "counts"; description?: string };
 
 // ---- The globe (or flat world map) -----------------------------------------
 
 function drawGlobe(
   stops: MapStop[],
   size: { width: number; height: number },
-  group: { stops: MapStop[]; country: string } | null
+  group: { stops: MapStop[]; country: string } | null,
+  options: Drawn
 ): MapPanel {
   const { width: W, height: H } = size;
   const points: MultiPoint = { type: "MultiPoint", coordinates: stops.map(lngLat) };
@@ -658,7 +731,7 @@ function drawGlobe(
   const groupLabel = group
     ? { stops: group.stops, lines: [shortCountry(group.country), "close-up below ↓"] }
     : undefined;
-  const { under, over } = decorate(drawing, stops, { markerR: 10, groupLabel, stickers: false, maxWaves: 7 });
+  const { under, over } = decorate(drawing, stops, { markerR: 10, groupLabel, stickers: false, maxWaves: 7, ...options });
 
   const shapes: MapShape[] = [
     { kind: "path", d: sphere, fill: LAND_SHADOW, dx: 5, dy: 6 },
@@ -675,13 +748,13 @@ function drawGlobe(
     height: H,
     shapes,
     kind: world ? "world" : "globe",
-    description: describe(stops, world ? "A cartoon world map" : "A cartoon globe"),
+    description: describe(stops, world ? "A cartoon world map" : "A cartoon globe", options),
   };
 }
 
 // ---- Flat maps (one region, or the close-up) -------------------------------
 
-async function drawFlat(stops: MapStop[], size: { width: number; height: number }): Promise<MapPanel> {
+async function drawFlat(stops: MapStop[], size: { width: number; height: number }, options: Drawn): Promise<MapPanel> {
   const { width: W, height: H } = size;
   const { lower48, stateBorders } = base();
   const states = stops.map(stateOf);
@@ -748,7 +821,7 @@ async function drawFlat(stops: MapStop[], size: { width: number; height: number 
       return !!p && p[0] > 30 && p[0] < W - 30 && p[1] > 20 && p[1] < H - 20;
     },
   };
-  const { under, over } = decorate(drawing, stops, { markerR: 10, stickers: true, maxWaves: 5 });
+  const { under, over } = decorate(drawing, stops, { markerR: 10, stickers: true, maxWaves: 5, ...options });
 
   const shapes: MapShape[] = [
     { kind: "path", d: `M0 0H${W}V${H}H0Z`, fill: OCEAN },
@@ -761,7 +834,7 @@ async function drawFlat(stops: MapStop[], size: { width: number; height: number 
     ...under,
     ...over,
   ];
-  return { width: W, height: H, shapes, kind: "flat", description: describe(stops, "A cartoon map") };
+  return { width: W, height: H, shapes, kind: "flat", description: describe(stops, "A cartoon map", options) };
 }
 
 // ---- Putting it together -----------------------------------------------------
@@ -770,15 +843,20 @@ async function drawFlat(stops: MapStop[], size: { width: number; height: number 
  * The journal's map for these stops (the ones with a place that may be shown;
  * private stops are left out before this). Null when there's nothing to map.
  */
-export async function buildJournalMap(stops: MapStop[], sizes: MapSizes = MAP_SIZES): Promise<JournalMap | null> {
+export async function buildJournalMap(
+  stops: MapStop[],
+  sizes: MapSizes = MAP_SIZES,
+  options: MapOptions = {}
+): Promise<JournalMap | null> {
   if (!stops.length) return null;
-  const miles = journeyMiles(stops);
+  const drawn: Drawn = { trails: options.trails ?? [stops], markers: options.markers ?? "numbers", description: options.description };
+  const miles = drawn.trails.reduce((total, trail) => total + journeyMiles(trail), 0);
   const allUs = stops.every((s) => {
     const state = stateOf(s);
     return !!state && !NOT_LOWER_48.has(String(state.id));
   });
   if (allUs || spreadMiles(stops) <= GLOBE_SPREAD_MILES) {
-    return { main: await drawFlat(stops, sizes.flat), closeUp: null, miles };
+    return { main: await drawFlat(stops, sizes.flat, drawn), closeUp: null, miles };
   }
 
   // The country with the most stops gets a close-up, if they're spread out
@@ -795,10 +873,14 @@ export async function buildJournalMap(stops: MapStop[], sizes: MapSizes = MAP_SI
     if (!group || members.length > group.stops.length) group = { country, stops: members };
   }
 
-  const main = drawGlobe(stops, group ? sizes.globeWithCloseUp : sizes.globe, group);
-  const closeUp = group
-    ? { title: closeUpTitle(group.country), panel: await drawFlat(group.stops, sizes.closeUp) }
-    : null;
+  const main = drawGlobe(stops, group ? sizes.globeWithCloseUp : sizes.globe, group, drawn);
+  let closeUp: JournalMap["closeUp"] = null;
+  if (group) {
+    // The close-up's trails are the parts of each trail inside its country.
+    const inGroup = new Set(group.stops);
+    const trails = drawn.trails.map((t) => t.filter((s) => inGroup.has(s))).filter((t) => t.length > 1);
+    closeUp = { title: closeUpTitle(group.country), panel: await drawFlat(group.stops, sizes.closeUp, { ...drawn, trails }) };
+  }
   return { main, closeUp, miles };
 }
 
@@ -810,15 +892,18 @@ const RECENT_LIMIT = 100;
 const recent = new Map<string, Promise<JournalMap | null>>();
 
 /** buildJournalMap, reusing a recent drawing of the same stops. */
-export function journalMapFor(stops: MapStop[], sizes: MapSizes = MAP_SIZES): Promise<JournalMap | null> {
-  const key = JSON.stringify([sizes, stops]);
+export function journalMapFor(stops: MapStop[], sizes: MapSizes = MAP_SIZES, options: MapOptions = {}): Promise<JournalMap | null> {
+  // Trails are spelled out by position in `stops`, so the key stays small.
+  const index = new Map(stops.map((s, i) => [s, i]));
+  const trails = options.trails?.map((t) => t.map((s) => index.get(s) ?? -1));
+  const key = JSON.stringify([sizes, stops, trails ?? null, options.markers ?? null, options.description ?? null]);
   const hit = recent.get(key);
   if (hit) {
     recent.delete(key);
     recent.set(key, hit);
     return hit;
   }
-  const made = buildJournalMap(stops, sizes);
+  const made = buildJournalMap(stops, sizes, options);
   recent.set(key, made);
   made.catch(() => recent.delete(key));
   if (recent.size > RECENT_LIMIT) recent.delete(recent.keys().next().value!);

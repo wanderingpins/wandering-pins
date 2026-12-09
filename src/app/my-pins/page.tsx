@@ -1,9 +1,10 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { AcquiredVia } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isAdminEmail, requireAppUser } from "@/lib/auth";
 import { ProfileCard } from "@/components/ProfileCard";
+import { ProfileMaps, ProfileMapsPlaceholder } from "@/components/ProfileMaps";
 import { formatAcquisition } from "@/lib/timeline";
 import { PRIVATE_PLACE_LABEL, publicPlace } from "@/lib/public-pin";
 import { CorkWall } from "@/components/CorkWall";
@@ -126,6 +127,13 @@ export default async function MyPinsPage({ searchParams }: Props) {
           counts={counts}
           plan="Free plan"
           exportsUnlocked={isAdminEmail(user.email)}
+          maps={
+            everHad.length > 0 && (
+              <Suspense fallback={<ProfileMapsPlaceholder />}>
+                <ProfileMaps userId={user.id} />
+              </Suspense>
+            )
+          }
         />
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-3">

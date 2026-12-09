@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { AvatarPicker } from "@/components/AvatarPicker";
 import { ExportControls } from "@/components/ExportControls";
 
@@ -14,6 +15,7 @@ export function ProfileCard({
   counts,
   plan,
   exportsUnlocked,
+  maps,
 }: {
   name: string;
   username: string;
@@ -23,6 +25,8 @@ export function ProfileCard({
   plan: string;
   /** Exports are a paid-plan feature; for now only admins have them. */
   exportsUnlocked: boolean;
+  /** The profile maps (ProfileMaps), under the counts. */
+  maps?: ReactNode;
 }) {
   return (
     <section className="rounded-lg bg-paper p-5 text-ink shadow-[0_6px_14px_rgba(0,0,0,0.35)] [color-scheme:light] sm:p-6">
@@ -48,6 +52,7 @@ export function ProfileCard({
         <Count value={counts.tradedAway} label="traded away" />
         {counts.waiting > 0 && <Count value={counts.waiting} label="waiting on release" />}
       </dl>
+      {maps && <div className="mt-4 border-t border-dashed border-ink/25 pt-4">{maps}</div>}
       <div className="mt-4 border-t border-dashed border-ink/25 pt-4">
         <ExportControls unlocked={exportsUnlocked} hasTradedAway={counts.tradedAway > 0} />
       </div>

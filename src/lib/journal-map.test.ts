@@ -110,6 +110,40 @@ describe("buildJournalMap", () => {
   });
 });
 
+describe("buildJournalMap for many pins (the profile maps)", () => {
+  const dottedPaths = (shapes: MapShape[]) => shapes.filter((s) => s.kind === "path" && s.dotted);
+
+  it("draws dots only when there are no trails, counting pins at a place", async () => {
+    // Pins 1 and 2 both from Denver; pin 3 from Aspen.
+    const denver = colorado[2];
+    const stops = [
+      stop(1, "Denver", denver.place, denver.lat, denver.lng),
+      stop(2, "Denver", denver.place, denver.lat, denver.lng),
+      stop(3, "Aspen", colorado[1].place, colorado[1].lat, colorado[1].lng),
+    ];
+    const map = (await buildJournalMap(stops, WEB_MAP_SIZES, { trails: [], markers: "counts", description: "of where you got your pins." }))!;
+    expectDrawable(map);
+    expect(dottedPaths(map.main.shapes)).toHaveLength(0);
+    expect(map.miles).toBe(0);
+    const markers = markersOf(map.main.shapes).sort((a, b) => a.text.localeCompare(b.text));
+    expect(markers.map((m) => m.text)).toEqual(["", "2"]);
+    // A single pin's place is a small plain dot.
+    expect(markers[0].r).toBeLessThan(markers[1].r);
+    expect(map.main.description).toBe("A cartoon map of where you got your pins.");
+  });
+
+  it("draws each trail on its own, never joining one pin's end to the next pin's start", async () => {
+    const [glenwood, aspen, denver] = colorado;
+    const a = [stop(1, glenwood.name, glenwood.place, glenwood.lat, glenwood.lng), stop(1, aspen.name, aspen.place, aspen.lat, aspen.lng)];
+    const b = [stop(2, denver.name, denver.place, denver.lat, denver.lng)];
+    const map = (await buildJournalMap([...a, ...b], WEB_MAP_SIZES, { trails: [a, b], markers: "counts" }))!;
+    expectDrawable(map);
+    // One hop: Glenwood Springs to Aspen. Nothing from Aspen to Denver.
+    expect(dottedPaths(map.main.shapes)).toHaveLength(1);
+    expect(Math.round(map.miles)).toBe(Math.round(journeyMiles(a)));
+  });
+});
+
 describe("journeyMiles", () => {
   it("adds up each hop, as the crow flies", () => {
     expect(Math.round(journeyMiles(colorado))).toBeGreaterThan(100);

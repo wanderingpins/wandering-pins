@@ -113,21 +113,13 @@ export function buildJournal(pin: JournalPinRow, viewerId: string, extras: Journ
 
   type Holding = (typeof confirmed)[number];
   const isOwn = (h: Holding) => h.userId === viewerId;
-  const shownPlace = (row: PlaceFields, h: Holding): PublicPlace | null =>
-    isOwn(h) ? { label: row.placeLabel, lat: row.lat, lng: row.lng } : publicPlace(row, h.isPrivate);
   const shownHolder = (h: Holding) => (isOwn(h) ? resolveHolderDisplayName(h.user) : publicHolderName(h.user, h.isPrivate));
   // The pin page shows the current holder's story to everyone once they've
   // shared it; nothing else anyone else wrote is ever in your journal.
   const sharedStory = (h: Holding) => (h.releasedAt === null && !h.isPrivate && h.note?.isPublic ? h.note.body.trim() : "");
 
-  const events = [
-    ...confirmed.map((h) => ({ at: h.acquiredAt, holding: h, checkIn: null })),
-    ...confirmed.flatMap((h) => h.checkIns.map((c) => ({ at: c.loggedAt, holding: h, checkIn: c }))),
-  ].sort((a, b) => a.at.getTime() - b.at.getTime());
-
   let photoCount = 0;
-  const stops: JournalStop[] = events.map(({ at, holding: h, checkIn: c }, i) => {
-    const place = shownPlace(c ?? h, h);
+  const stops: JournalStop[] = journeyEvents(confirmed, viewerId).map(({ at, holding: h, checkIn: c, place }, i) => {
     const label = place?.label ?? PRIVATE_PLACE_LABEL;
     const mine = isOwn(h);
     const photos: JournalPhoto[] = !mine
@@ -196,6 +188,42 @@ export function buildJournal(pin: JournalPinRow, viewerId: string, extras: Journ
     price: hasPrice ? price : null,
     now,
   };
+}
+
+/** The fields journeyEvents needs from a holding and its check-ins. */
+export type JourneyHolding = PlaceFields & {
+  userId: string;
+  acquiredAt: Date;
+  pending: boolean;
+  isPrivate: boolean;
+  checkIns: (PlaceFields & { loggedAt: Date })[];
+};
+
+export type JourneyEvent<H extends JourneyHolding> = {
+  at: Date;
+  holding: H;
+  /** null for the holding's own stop: where its holder got the pin. */
+  checkIn: H["checkIns"][number] | null;
+  /** The place as `viewerId` may see it; null for someone else's private stretch. */
+  place: PublicPlace | null;
+};
+
+/**
+ * A pin's stops in time order (each holding's arrival, then its check-ins),
+ * with each place as `viewerId` may see it: their own stretches as they are,
+ * everyone else's through the public seam. Pending claims never count. The
+ * journal, and the profile maps on My pins, both read journeys through this.
+ */
+export function journeyEvents<H extends JourneyHolding>(holdings: H[], viewerId: string): JourneyEvent<H>[] {
+  const shownPlace = (row: PlaceFields, h: H): PublicPlace | null =>
+    h.userId === viewerId ? { label: row.placeLabel, lat: row.lat, lng: row.lng } : publicPlace(row, h.isPrivate);
+  const confirmed = holdings.filter((h) => !h.pending);
+  return [
+    ...confirmed.map((h) => ({ at: h.acquiredAt, holding: h, checkIn: null })),
+    ...confirmed.flatMap((h) => h.checkIns.map((c) => ({ at: c.loggedAt, holding: h, checkIn: c }))),
+  ]
+    .sort((a, b) => a.at.getTime() - b.at.getTime())
+    .map((e) => ({ ...e, place: shownPlace(e.checkIn ?? e.holding, e.holding) }));
 }
 
 /** The stops the map may show: everything but private stretches. */
