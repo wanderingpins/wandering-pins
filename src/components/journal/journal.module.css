@@ -447,16 +447,6 @@
   color: var(--muted);
 }
 
-.mapLabel {
-  font-family: var(--hand);
-  font-weight: 700;
-}
-
-.markerText {
-  font-family: var(--body);
-  font-weight: 700;
-}
-
 /* ---- The trips ---- */
 
 .trips {

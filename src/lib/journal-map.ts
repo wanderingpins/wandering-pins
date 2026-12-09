@@ -89,13 +89,26 @@ export type JournalMap = {
   miles: number;
 };
 
+type Size = { readonly width: number; readonly height: number };
+export type MapSizes = { globeWithCloseUp: Size; globe: Size; flat: Size; closeUp: Size };
+
 // Sizes in CSS px on the 559 x 794 px (A5) page.
-export const MAP_SIZES = {
+export const MAP_SIZES: MapSizes = {
   globeWithCloseUp: { width: 451, height: 268 },
   globe: { width: 451, height: 400 },
   flat: { width: 383, height: 420 },
   closeUp: { width: 378, height: 196 },
 } as const;
+
+// On the pin page (src/components/DrawnJourneyMap.tsx). The map scales to fit
+// its box, so this is a middle size: labels stay readable on a phone (about
+// 0.7x) without getting huge on a computer.
+export const WEB_MAP_SIZES: MapSizes = {
+  globeWithCloseUp: { width: 460, height: 300 },
+  globe: { width: 460, height: 340 },
+  flat: { width: 460, height: 340 },
+  closeUp: { width: 460, height: 250 },
+};
 
 /** Stops further apart than this get the globe instead of a flat map. */
 export const GLOBE_SPREAD_MILES = 2500;
@@ -757,7 +770,7 @@ async function drawFlat(stops: MapStop[], size: { width: number; height: number 
  * The journal's map for these stops (the ones with a place that may be shown;
  * private stops are left out before this). Null when there's nothing to map.
  */
-export async function buildJournalMap(stops: MapStop[]): Promise<JournalMap | null> {
+export async function buildJournalMap(stops: MapStop[], sizes: MapSizes = MAP_SIZES): Promise<JournalMap | null> {
   if (!stops.length) return null;
   const miles = journeyMiles(stops);
   const allUs = stops.every((s) => {
@@ -765,7 +778,7 @@ export async function buildJournalMap(stops: MapStop[]): Promise<JournalMap | nu
     return !!state && !NOT_LOWER_48.has(String(state.id));
   });
   if (allUs || spreadMiles(stops) <= GLOBE_SPREAD_MILES) {
-    return { main: await drawFlat(stops, MAP_SIZES.flat), closeUp: null, miles };
+    return { main: await drawFlat(stops, sizes.flat), closeUp: null, miles };
   }
 
   // The country with the most stops gets a close-up, if they're spread out
@@ -782,9 +795,32 @@ export async function buildJournalMap(stops: MapStop[]): Promise<JournalMap | nu
     if (!group || members.length > group.stops.length) group = { country, stops: members };
   }
 
-  const main = drawGlobe(stops, group ? MAP_SIZES.globeWithCloseUp : MAP_SIZES.globe, group);
+  const main = drawGlobe(stops, group ? sizes.globeWithCloseUp : sizes.globe, group);
   const closeUp = group
-    ? { title: closeUpTitle(group.country), panel: await drawFlat(group.stops, MAP_SIZES.closeUp) }
+    ? { title: closeUpTitle(group.country), panel: await drawFlat(group.stops, sizes.closeUp) }
     : null;
   return { main, closeUp, miles };
+}
+
+// Drawing a map takes 0.1-0.3 s, and the same journey gives the same map, so
+// each server instance keeps the most recent ones. The key is the stops
+// themselves, as this viewer may see them, so a map is only ever reused for
+// exactly the same places.
+const RECENT_LIMIT = 100;
+const recent = new Map<string, Promise<JournalMap | null>>();
+
+/** buildJournalMap, reusing a recent drawing of the same stops. */
+export function journalMapFor(stops: MapStop[], sizes: MapSizes = MAP_SIZES): Promise<JournalMap | null> {
+  const key = JSON.stringify([sizes, stops]);
+  const hit = recent.get(key);
+  if (hit) {
+    recent.delete(key);
+    recent.set(key, hit);
+    return hit;
+  }
+  const made = buildJournalMap(stops, sizes);
+  recent.set(key, made);
+  made.catch(() => recent.delete(key));
+  if (recent.size > RECENT_LIMIT) recent.delete(recent.keys().next().value!);
+  return made;
 }

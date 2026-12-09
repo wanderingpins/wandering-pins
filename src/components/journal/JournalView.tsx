@@ -1,5 +1,5 @@
 import { mapStops, type Journal } from "@/lib/journal";
-import { buildJournalMap, journeyMiles } from "@/lib/journal-map";
+import { journalMapFor, journeyMiles } from "@/lib/journal-map";
 import { CoverPage, EndPage, MapPage, TripsHeading, tripBlocks, type Stat } from "./JournalPages";
 import { JournalBook } from "./JournalBook";
 
@@ -18,7 +18,7 @@ const PRINT_CSS = `
 
 export async function JournalView({ journal }: { journal: Journal }) {
   const onMap = mapStops(journal);
-  const map = await buildJournalMap(onMap);
+  const map = await journalMapFor(onMap);
   const miles = map?.miles ?? journeyMiles(onMap);
   const span = dateSpan(journal);
 

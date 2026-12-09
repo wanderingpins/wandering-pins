@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { acquisitionKicker, CHECK_IN_KICKER, resolveHolderDisplayName } from "@/lib/timeline";
 import { PRIVATE_PLACE_LABEL, publicHolderName, publicPlace, type PlaceFields, type PublicPlace } from "@/lib/public-pin";
 import { sizedPhotoSrc } from "@/lib/photo-src";
+import { placeName } from "@/lib/place";
 import type { MapStop } from "@/lib/journal-map";
 
 // Everything in a pin's journal export (src/app/p/[number]/journal), as seen
@@ -98,10 +99,6 @@ const shortMonth = utc({ month: "short" });
 const longMonthYear = utc({ month: "long", year: "numeric" });
 const yearOnly = utc({ year: "numeric" });
 
-function firstPart(place: string): string {
-  return place.split(",")[0]?.trim() || place;
-}
-
 /**
  * The journal for `viewerId`, or null if they've never held this pin (only
  * holders can export a pin's journal). A pending claim doesn't count, and
@@ -150,7 +147,7 @@ export function buildJournal(pin: JournalPinRow, viewerId: string, extras: Journ
       monthYear: longMonthYear.format(at),
       kicker: c ? CHECK_IN_KICKER : acquisitionKicker(h.acquiredVia),
       place: label,
-      name: firstPart(label),
+      name: placeName(label),
       holder: shownHolder(h),
       verified: c ? c.verified : h.verified,
       own: mine,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildJournalMap, journeyMiles, MAP_SIZES, type JournalMap, type MapShape, type MapStop } from "@/lib/journal-map";
+import { buildJournalMap, journalMapFor, journeyMiles, MAP_SIZES, WEB_MAP_SIZES, type JournalMap, type MapShape, type MapStop } from "@/lib/journal-map";
 
 const stop = (n: number, name: string, place: string, lat: number, lng: number): MapStop => ({ n, name, place, lat, lng });
 
@@ -114,5 +114,23 @@ describe("journeyMiles", () => {
   it("adds up each hop, as the crow flies", () => {
     expect(Math.round(journeyMiles(colorado))).toBeGreaterThan(100);
     expect(journeyMiles([colorado[0]])).toBe(0);
+  });
+});
+
+describe("journalMapFor (the pin page's map)", () => {
+  it("draws at the size it's asked for", async () => {
+    const map = (await journalMapFor(tokyoToFlorida, WEB_MAP_SIZES))!;
+    expectDrawable(map);
+    expect(map.main.width).toBe(WEB_MAP_SIZES.globeWithCloseUp.width);
+    expect(map.closeUp!.panel.height).toBe(WEB_MAP_SIZES.closeUp.height);
+  });
+
+  it("reuses a recent map only for exactly the same stops and size", async () => {
+    const first = journalMapFor(colorado, WEB_MAP_SIZES);
+    expect(journalMapFor(colorado.map((s) => ({ ...s })), WEB_MAP_SIZES)).toBe(first);
+    expect(journalMapFor(colorado, MAP_SIZES)).not.toBe(first);
+    const moved = colorado.map((s, i) => (i === 0 ? { ...s, lat: s.lat + 0.5 } : s));
+    expect(journalMapFor(moved, WEB_MAP_SIZES)).not.toBe(first);
+    expect((await first)!.main.width).toBe(WEB_MAP_SIZES.flat.width);
   });
 });

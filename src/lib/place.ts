@@ -47,3 +47,8 @@ export function shortPlace(label: string): string {
 
   return `${city}, ${last}`;
 }
+
+/** The first part of a place label: "Denver, Colorado, United States" -> "Denver". */
+export function placeName(label: string): string {
+  return label.split(",")[0]?.trim() || label.trim();
+}

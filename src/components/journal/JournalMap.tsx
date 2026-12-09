@@ -1,8 +1,8 @@
 import type { MapPanel, MapShape, StickerName } from "@/lib/journal-map";
-import styles from "./journal.module.css";
+import styles from "./JournalMap.module.css";
 
 // Turns a map panel from src/lib/journal-map.ts into SVG. No hooks, so it
-// renders on the server.
+// renders on the server. Used by the journal and the pin page.
 
 const INK = "#1c3d5a";
 const RUST = "#a44f1f";
@@ -51,7 +51,7 @@ function Shape({ shape }: { shape: MapShape }) {
           textAnchor={shape.anchor}
           fontSize={shape.size}
           fill={TONE[shape.tone]}
-          className={styles.mapLabel}
+          className={shape.tone === "sea" ? styles.mapLabel : `${styles.mapLabel} ${styles.halo}`}
         >
           {shape.text}
         </text>

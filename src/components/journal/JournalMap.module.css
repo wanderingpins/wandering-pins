@@ -1,0 +1,21 @@
+/* Text on the drawn maps, in the journal and on the pin page. The font
+   variables come from next/font in the root layout. */
+
+.mapLabel {
+  font-family: var(--font-handwriting), cursive;
+  font-weight: 700;
+}
+
+.markerText {
+  font-family: var(--font-space-grotesk), system-ui, sans-serif;
+  font-weight: 700;
+}
+
+/* A paper-colored outline behind place names, so they stay readable where
+   they cross a coastline or a border. */
+.halo {
+  paint-order: stroke fill;
+  stroke: #fbfaf4;
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
+}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getAuthClaims, isAdminEmail } from "@/lib/auth";
@@ -20,10 +21,10 @@ import {
 import { PrivacySwitch } from "@/components/PrivacySwitch";
 import { setHoldingPrivate, setStoryPublic } from "@/app/holdings/[holdingId]/privacy-actions";
 import { pinCardStyle } from "@/lib/pin-card-style";
-import { shortPlace } from "@/lib/place";
+import { placeName, shortPlace } from "@/lib/place";
 import { PinJourneyTimeline, type TimelineLine } from "@/components/PinJourneyTimeline";
-import { PinJourneyMap } from "@/components/PinJourneyMap";
-import { MapFrame } from "@/components/MapFrame";
+import { JourneyMapSwitch } from "@/components/JourneyMapSwitch";
+import { DrawnJourneyMap, DrawnJourneyMapPlaceholder } from "@/components/DrawnJourneyMap";
 import { VerifiedStar } from "@/components/VerifiedStar";
 import { InlineHoldingDetails } from "@/components/InlineHoldingDetails";
 import { InlineCheckInDetails } from "@/components/InlineCheckInDetails";
@@ -410,10 +411,20 @@ export async function PinView({ pinNumber, scanCode }: { pinNumber: number; scan
             Where I&apos;ve Wandered
           </h2>
 
+          {/* The drawn map by default (streamed in when ready, so it never
+              holds up the page); the zoomable street map on request. Both
+              show the same places, after the privacy rules above. */}
           <div className="mt-6">
-            <MapFrame>
-              <PinJourneyMap points={points} />
-            </MapFrame>
+            <JourneyMapSwitch
+              points={points}
+              drawn={
+                <Suspense fallback={<DrawnJourneyMapPlaceholder />}>
+                  <DrawnJourneyMap
+                    stops={points.map((p, i) => ({ n: i + 1, name: placeName(p.label), place: p.label, lat: p.lat, lng: p.lng }))}
+                  />
+                </Suspense>
+              }
+            />
           </div>
 
           {/* The printable journal (src/app/p/[number]/journal): for anyone
