@@ -130,7 +130,7 @@ export default async function MyPinsPage({ searchParams }: Props) {
           maps={
             everHad.length > 0 && (
               <Suspense fallback={<ProfileMapsPlaceholder />}>
-                <ProfileMaps userId={user.id} />
+                <ProfileMaps userId={user.id} paidUnlocked={isAdminEmail(user.email)} />
               </Suspense>
             )
           }

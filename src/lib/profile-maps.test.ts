@@ -105,6 +105,24 @@ describe("buildProfileMaps", () => {
     expect(maps.traded.hiddenStops).toBe(1);
   });
 
+  it("follows every pin I've ever had through its whole journey, before and after me", () => {
+    expect(maps.ever.stops.map((s) => s.place)).toEqual([
+      "Denver, Colorado, United States",
+      "Boulder, Colorado, United States",
+      "Denver, Colorado, United States",
+      "Texas, United States",
+      "Boulder, Colorado, United States",
+      "Boulder, Colorado, United States",
+    ]);
+    // Bob's and erin's private stretches in Tokyo are left off and counted;
+    // the stranger's pin, never mine, isn't there at all.
+    expect(maps.ever.hiddenStops).toBe(2);
+    expect(maps.ever.pins).toBe(4);
+    expect(maps.ever.options.trails).toHaveLength(4);
+    expect(maps.ever.options.trails!.map((t) => new Set(t.map((s) => s.n)).size)).toEqual([1, 1, 1, 1]);
+    expect(new Set(maps.ever.stops.map((s) => s.n)).size).toBe(4);
+  });
+
   it("gives each pin its own number on the trail maps, so a marker can count pins", () => {
     const twoKept: ProfilePin = { ...kept, id: "p7", number: 7, holdings: [holding("me", "2025-10-01", DENVER)] };
     const both = buildProfileMaps([kept, twoKept], "me");

@@ -4,18 +4,21 @@ import { journeyEvents, type JourneyHolding } from "@/lib/journal";
 import { journalMapFor, PROFILE_MAP_SIZES, type JournalMap, type MapOptions, type MapStop } from "@/lib/journal-map";
 import { placeName } from "@/lib/place";
 
-// The three maps under the counts on My pins, drawn with the journal's cartoon
-// map (src/lib/journal-map.ts):
+// The maps under the counts on My pins, drawn with the journal's cartoon map
+// (src/lib/journal-map.ts):
 //  - "got": where you got each of your pins (every pin you've had).
 //  - "travels": every stop of the pins you have now, a trail per pin.
 //  - "traded": where your traded-away pins have gone since you let them go.
+//  - "ever": every stop of every pin you've had, before and after you, a
+//    trail per pin. A paid-plan map: admins only until plans exist (the
+//    gate is in the API route and on My pins, not here).
 //
 // Only the owner sees My pins, so their own places show as they are. Anyone
 // else's stretch goes through the same seam as the pin page and the journal
 // (journeyEvents → publicPlace): a private stretch is left off the map, and
 // "only show the state" puts the stop in the middle of the state.
 
-export const PROFILE_MAP_KINDS = ["got", "travels", "traded"] as const;
+export const PROFILE_MAP_KINDS = ["got", "travels", "traded", "ever"] as const;
 export type ProfileMapKind = (typeof PROFILE_MAP_KINDS)[number];
 
 export const isProfileMapKind = (value: string): value is ProfileMapKind =>
@@ -125,23 +128,27 @@ export function buildProfileMaps(pins: ProfilePin[], viewerId: string): Record<P
     }
   }
 
-  // Where the pins you have now have been: each one's whole journey.
-  const travels: MapStop[] = [];
-  const travelTrails: MapStop[][] = [];
-  let travelHidden = 0;
-  const current = sorted.filter((pin) => pin.holdings.some((h) => mine(h) && h.releasedAt === null));
-  current.forEach((pin, i) => {
-    const trail: MapStop[] = [];
-    for (const e of journeyEvents(pin.holdings, viewerId)) {
-      if (!e.place) {
-        travelHidden++;
-        continue;
+  // Each pin's whole journey, a trail per pin: every stop you may see,
+  // before your time with it and after.
+  const journeys = (of: ProfilePin[]) => {
+    const stops: MapStop[] = [];
+    const trails: MapStop[][] = [];
+    let hidden = 0;
+    of.forEach((pin, i) => {
+      const trail: MapStop[] = [];
+      for (const e of journeyEvents(pin.holdings, viewerId)) {
+        if (e.place) trail.push(stopAt(i + 1, e.place));
+        else hidden++;
       }
-      trail.push(stopAt(i + 1, e.place));
-    }
-    travels.push(...trail);
-    travelTrails.push(trail);
-  });
+      stops.push(...trail);
+      if (trail.length) trails.push(trail);
+    });
+    return { stops, trails, hidden };
+  };
+
+  // Where the pins you have now have been, and every pin you've ever had.
+  const travels = journeys(sorted.filter((pin) => pin.holdings.some((h) => mine(h) && h.releasedAt === null)));
+  const ever = journeys(sorted);
 
   // Where traded-away pins have gone: from your last stop with each one,
   // through every stop since that you may see.
@@ -186,11 +193,11 @@ export function buildProfileMaps(pins: ProfilePin[], viewerId: string): Record<P
     },
     travels: {
       kind: "travels",
-      stops: travels,
-      options: { trails: travelTrails, markers: "counts", description: `of everywhere the pins you have now have been: ${placeList(travels)}.` },
-      pins: travelTrails.filter((t) => t.length).length,
-      places: places(travels),
-      hiddenStops: travelHidden,
+      stops: travels.stops,
+      options: { trails: travels.trails, markers: "counts", description: `of everywhere the pins you have now have been: ${placeList(travels.stops)}.` },
+      pins: travels.trails.length,
+      places: places(travels.stops),
+      hiddenStops: travels.hidden,
       unclaimed: 0,
       allPrivate: 0,
     },
@@ -203,6 +210,16 @@ export function buildProfileMaps(pins: ProfilePin[], viewerId: string): Record<P
       hiddenStops: tradedHidden,
       unclaimed,
       allPrivate,
+    },
+    ever: {
+      kind: "ever",
+      stops: ever.stops,
+      options: { trails: ever.trails, markers: "counts", description: `of everywhere every pin you've had has been: ${placeList(ever.stops)}.` },
+      pins: ever.trails.length,
+      places: places(ever.stops),
+      hiddenStops: ever.hidden,
+      unclaimed: 0,
+      allPrivate: 0,
     },
   };
 }

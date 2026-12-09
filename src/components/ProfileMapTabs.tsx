@@ -7,26 +7,40 @@ import type { ProfileMapKind, ProfileMapStats } from "@/lib/profile-maps";
 
 // The maps under the counts on My pins, one tab at a time. The page draws the
 // first tab on the server (ProfileMaps.tsx); the others are fetched from
-// /api/me/maps/[kind] the first time they're opened, and kept.
+// /api/me/maps/[kind] the first time they're opened, and kept. A paid tab
+// stays locked, and is never fetched, unless paidUnlocked (admins, until
+// plans exist; the API route checks the same).
 
-const TABS: { kind: ProfileMapKind; label: string }[] = [
+const TABS: { kind: ProfileMapKind; label: string; paid?: boolean }[] = [
   { kind: "got", label: "Where I got them" },
   { kind: "travels", label: "Where they've been" },
   { kind: "traded", label: "Where traded pins went" },
+  { kind: "ever", label: "Every pin I've had", paid: true },
 ];
+const PAID = new Set(TABS.filter((t) => t.paid).map((t) => t.kind));
 
 // undefined: not fetched yet. null: nothing to draw, or it couldn't be drawn.
 type Loaded = Partial<Record<ProfileMapKind, JournalMapData | null>>;
 
-export function ProfileMapTabs({ stats, first }: { stats: Record<ProfileMapKind, ProfileMapStats>; first: JournalMapData | null }) {
+export function ProfileMapTabs({
+  stats,
+  first,
+  paidUnlocked,
+}: {
+  stats: Record<ProfileMapKind, ProfileMapStats>;
+  first: JournalMapData | null;
+  /** Paid-plan maps: for now only admins have them. */
+  paidUnlocked: boolean;
+}) {
   const [kind, setKind] = useState<ProfileMapKind>("got");
   const [maps, setMaps] = useState<Loaded>({ got: first });
   const [failed, setFailed] = useState<Partial<Record<ProfileMapKind, boolean>>>({});
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const isLocked = (k: ProfileMapKind) => PAID.has(k) && !paidUnlocked;
 
   function show(next: ProfileMapKind) {
     setKind(next);
-    if (maps[next] !== undefined || stats[next].pins === 0) return;
+    if (isLocked(next) || maps[next] !== undefined || stats[next].pins === 0) return;
     setFailed((f) => ({ ...f, [next]: false }));
     fetch(`/api/me/maps/${next}`)
       .then((res) => (res.ok ? (res.json() as Promise<{ map: JournalMapData | null }>) : Promise.reject(res.status)))
@@ -46,6 +60,7 @@ export function ProfileMapTabs({ stats, first }: { stats: Record<ProfileMapKind,
 
   const s = stats[kind];
   const map = maps[kind];
+  const locked = isLocked(kind);
   return (
     <div>
       <h2 className="text-xs font-semibold tracking-wide text-ink/70 uppercase">My pins on the map</h2>
@@ -73,6 +88,12 @@ export function ProfileMapTabs({ stats, first }: { stats: Record<ProfileMapKind,
               }`}
             >
               {tab.label}
+              {isLocked(tab.kind) && (
+                <>
+                  <span aria-hidden="true"> 🔒</span>
+                  <span className="sr-only"> (paid plan)</span>
+                </>
+              )}
             </button>
           );
         })}
@@ -81,6 +102,8 @@ export function ProfileMapTabs({ stats, first }: { stats: Record<ProfileMapKind,
       <div id="profile-map-panel" role="tabpanel" aria-labelledby={`profile-map-tab-${kind}`} className="mt-3">
         {s.pins === 0 ? (
           <Note>{emptyText(kind, s)}</Note>
+        ) : locked ? (
+          <Note>Every pin you&apos;ve ever had, each with its whole journey, on one map.</Note>
         ) : failed[kind] ? (
           <Note>The map couldn&apos;t be drawn just now.</Note>
         ) : map === undefined ? (
@@ -98,7 +121,7 @@ export function ProfileMapTabs({ stats, first }: { stats: Record<ProfileMapKind,
             )}
           </>
         )}
-        <Summary kind={kind} stats={s} miles={map?.miles ?? 0} />
+        <Summary kind={kind} stats={s} miles={locked ? 0 : (map?.miles ?? 0)} locked={locked} />
       </div>
     </div>
   );
@@ -116,6 +139,7 @@ function Note({ children }: { children: ReactNode }) {
 function emptyText(kind: ProfileMapKind, s: ProfileMapStats): string {
   if (kind === "got") return "Add a pin and you'll see here where you got it.";
   if (kind === "travels") return "You don't have any pins right now.";
+  if (kind === "ever") return "Add a pin and you'll see its whole journey here.";
   return s.unclaimed || s.allPrivate
     ? "None of your traded pins can be shown on a map yet."
     : "When you trade a pin away, you'll see here where it goes next.";
@@ -128,12 +152,12 @@ function roundMiles(miles: number): string {
   return rounded.toLocaleString("en-US");
 }
 
-function Summary({ kind, stats: s, miles }: { kind: ProfileMapKind; stats: ProfileMapStats; miles: number }) {
+function Summary({ kind, stats: s, miles, locked }: { kind: ProfileMapKind; stats: ProfileMapStats; miles: number; locked: boolean }) {
   const lines: string[] = [];
   if (kind === "got" && s.pins) {
     lines.push(`${plural(s.pins, "pin", "pins")} from ${plural(s.places, "place", "places")}.`);
   }
-  if (kind === "travels" && s.pins) {
+  if ((kind === "travels" || kind === "ever") && s.pins) {
     const far = miles >= 1 ? `, about ${roundMiles(miles)} miles of travel` : "";
     lines.push(`${plural(s.pins, "pin", "pins")} in ${plural(s.places, "place", "places")}${far}.`);
   }
@@ -154,9 +178,10 @@ function Summary({ kind, stats: s, miles }: { kind: ProfileMapKind; stats: Profi
       );
     }
   }
-  if (s.hiddenStops && s.pins) {
+  if (s.hiddenStops && s.pins && !locked) {
     lines.push(`${plural(s.hiddenStops, "stop", "stops")} that other holders keep private ${s.hiddenStops === 1 ? "isn't" : "aren't"} shown.`);
   }
+  if (locked) lines.push("🔒 Part of a paid plan, coming soon.");
   if (!lines.length) return null;
   return (
     <div className="mt-2 text-center text-sm text-ink/75">

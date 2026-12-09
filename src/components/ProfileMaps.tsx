@@ -2,10 +2,11 @@ import { ProfileMapTabs } from "@/components/ProfileMapTabs";
 import { drawProfileMap, loadProfileMaps, statsOf } from "@/lib/profile-maps";
 
 // The maps under the counts on My pins: where you got your pins, where the
-// ones you have now have been, and where your traded pins went. Drawn by the
+// ones you have now have been, where your traded pins went, and (a paid-plan
+// map, locked unless paidUnlocked) every pin you've ever had. Drawn by the
 // journal's map code from places only (src/lib/profile-maps.ts). The first
 // tab is drawn here, on the server; ProfileMapTabs fetches the others.
-export async function ProfileMaps({ userId }: { userId: string }) {
+export async function ProfileMaps({ userId, paidUnlocked }: { userId: string; paidUnlocked: boolean }) {
   const maps = await loadProfileMaps(userId);
   // Nothing to map until you've had a pin.
   if (!maps.got.pins) return null;
@@ -17,7 +18,13 @@ export async function ProfileMaps({ userId }: { userId: string }) {
   return (
     <ProfileMapTabs
       first={first}
-      stats={{ got: statsOf(maps.got), travels: statsOf(maps.travels), traded: statsOf(maps.traded) }}
+      paidUnlocked={paidUnlocked}
+      stats={{
+        got: statsOf(maps.got),
+        travels: statsOf(maps.travels),
+        traded: statsOf(maps.traded),
+        ever: statsOf(maps.ever),
+      }}
     />
   );
 }
