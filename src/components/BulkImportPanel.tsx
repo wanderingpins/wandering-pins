@@ -63,6 +63,11 @@ export function BulkImportPanel({
           here. A CSV saved from Excel, Google Sheets or Numbers works too, as long as the first row has the column
           names. You&apos;ll see every row in the table before anything is added.
         </p>
+        <p className="mt-2 text-sm text-neutral-600">
+          Have a photo of each pin? Add a <strong>Photo</strong> column with each photo&apos;s file name, like
+          hanging-lake.jpg. Once the rows are in the table, pick all the photos at once and each goes to the row that
+          names it.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -161,7 +166,8 @@ export function BulkImportPanel({
                   </>
                 )}
                 Dates with only a month or a year start on the 1st. Photos aren&apos;t brought over from other sites; add
-                your own in each row&apos;s photo box.
+                your own in each row&apos;s photo box
+                {map.photoName !== null && rows.some((r) => r.photoName) ? ", or all at once for the rows that name one" : ""}.
               </p>
             </div>
           )}

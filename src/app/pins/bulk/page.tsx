@@ -9,7 +9,7 @@ export default async function BulkAddPinsPage() {
   const user = await requireAppUser("/pins/bulk");
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-16">
+    <main className="mx-auto w-full max-w-6xl px-4 py-16">
       <h1 className="text-xl font-semibold">Add many pins at once</h1>
       <p className="mt-2 max-w-2xl text-sm text-neutral-600">
         One row per pin, up to {MAX_BULK_PINS} at a time. Add a stack of photos (each becomes a row), type rows in, or

@@ -6,7 +6,7 @@ import { MAX_DESCRIPTION_LENGTH, MAX_TITLE_LENGTH } from "@/lib/register-form";
 import { PlacePrivacyChoices } from "@/components/PlacePrivacyChoices";
 import { BulkImportPanel } from "@/components/BulkImportPanel";
 import { squarePhotoToBlob } from "@/lib/crop-photo";
-import type { How, ImportedRow } from "@/lib/bulk-import";
+import { matchPhotos, type How, type ImportedRow } from "@/lib/bulk-import";
 import { addBulkPin } from "@/app/pins/bulk/actions";
 
 const HOW_OPTIONS: { value: How; label: string }[] = [
@@ -52,6 +52,7 @@ const blankRow = (from?: Partial<ImportedRow>): Row => ({
   where: "",
   paid: "",
   value: "",
+  photoName: "",
   ...from,
   photo: null,
   preview: null,
@@ -71,6 +72,11 @@ function missing(row: Row): Fillable[] {
   return (["how", "when", "where"] as const).filter((f) => !row[f].trim());
 }
 
+/** A row whose spreadsheet named a photo file that hasn't been picked yet. */
+function awaitsNamedPhoto(row: Row): boolean {
+  return row.photoName !== "" && !row.photo && row.status.kind !== "added" && row.status.kind !== "preparing";
+}
+
 // Add many sticker-less pins at once, as a table: one row per pin, with its
 // photo, name, description, how/when/where, and price. Rows come from photos
 // (one row each), from typing, or from a spreadsheet (BulkImportPanel). Each
@@ -80,7 +86,9 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
   const privacyRef = useRef<HTMLFormElement | null>(null);
   const photosInputRef = useRef<HTMLInputElement | null>(null);
   const rowPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const namedPhotosInputRef = useRef<HTMLInputElement | null>(null);
   const rowPhotoTarget = useRef<string | null>(null);
+  const [matchNote, setMatchNote] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [running, setRunning] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -141,6 +149,34 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
     await shrinkInto(key, file);
   }
 
+  // Photos for the rows whose spreadsheet named a photo file: each goes to
+  // the row that names it. Photos that match no row are left out, and said so.
+  async function handleNamedPhotos(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = [...(e.target.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    e.target.value = "";
+    if (!files.length) return;
+    const targets = rows.filter(awaitsNamedPhoto);
+    const { matches, unusedFiles } = matchPhotos(
+      targets.map((r) => r.photoName),
+      files.map((f) => f.name)
+    );
+    const unused = unusedFiles.map((i) => files[i].name);
+    setMatchNote(
+      [
+        matches.size ? `Put ${matches.size} photo${matches.size === 1 ? "" : "s"} in ${matches.size === 1 ? "its row" : "their rows"}.` : "None of those photos matched a row's file name.",
+        unused.length
+          ? `${unused.length} didn't match any row: ${unused.slice(0, 5).join(", ")}${unused.length > 5 ? ` and ${unused.length - 5} more` : ""}.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+    const jobs = [...matches].map(([row, file]) => ({ key: targets[row].key, file: files[file] }));
+    for (const { key } of jobs) patchRow(key, { status: { kind: "preparing" } });
+    // One at a time, like "Add photos", to keep memory low on phones.
+    for (const { key, file } of jobs) await shrinkInto(key, file);
+  }
+
   function addRow() {
     if (room <= 0) return;
     // A new row starts with the last row's how/when/where: rows usually come in runs.
@@ -151,6 +187,7 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
   function addImported(imported: ImportedRow[]) {
     if (imported.length > room) setTopError(`Up to ${MAX_BULK_PINS} pins at a time — added the first ${Math.max(room, 0)} rows.`);
     setRows((rs) => [...rs, ...imported.slice(0, Math.max(room, 0)).map((r) => blankRow(r))]);
+    setMatchNote(null);
     setImporting(false);
   }
 
@@ -222,6 +259,7 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
   const failed = rows.filter((r) => r.status.kind === "failed").length;
   const waiting = rows.filter((r) => r.status.kind === "ready" || r.status.kind === "failed").length;
   const preparing = rows.some((r) => r.status.kind === "preparing");
+  const awaitingPhotos = rows.filter(awaitsNamedPhoto).length;
   const toolButton =
     "rounded-md border border-dashed border-neutral-300 px-4 py-2.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:opacity-60";
   const cellInput =
@@ -232,6 +270,7 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
       <div className="flex flex-wrap gap-2">
         <input ref={photosInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handlePhotos} />
         <input ref={rowPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={handleRowPhoto} />
+        <input ref={namedPhotosInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleNamedPhotos} />
         <button type="button" disabled={running || room <= 0} onClick={() => photosInputRef.current?.click()} className={toolButton}>
           🖼️ Add photos <span className="text-neutral-500">(one row each)</span>
         </button>
@@ -244,6 +283,30 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
       </div>
 
       {importing && <BulkImportPanel room={room} onAdd={addImported} onCancel={() => setImporting(false)} />}
+
+      {(awaitingPhotos > 0 || matchNote) && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm" role="status">
+          <div className="min-w-48 flex-1">
+            {awaitingPhotos > 0 && (
+              <p>
+                {awaitingPhotos} row{awaitingPhotos === 1 ? " names a photo file" : "s name a photo file"}. Pick those
+                photos (all at once is fine) and each goes to the row that names it.
+              </p>
+            )}
+            {matchNote && <p className="text-neutral-600">{matchNote}</p>}
+          </div>
+          {awaitingPhotos > 0 && (
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => namedPhotosInputRef.current?.click()}
+              className="rounded-md border border-neutral-300 bg-neutral-100 px-4 py-2 text-sm hover:bg-neutral-200 disabled:opacity-60"
+            >
+              🖼️ Pick the named photos
+            </button>
+          )}
+        </div>
+      )}
 
       {rows.length > 0 && (
         <>
@@ -278,7 +341,8 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
             </button>
           </fieldset>
 
-          <div className="overflow-x-auto rounded-md border border-neutral-200">
+          {/* relative: keeps the header's screen-reader labels inside the scroll box, so a phone page doesn't widen */}
+          <div className="relative overflow-x-auto rounded-md border border-neutral-200">
             <table className="w-full min-w-[1000px] border-collapse text-left text-sm">
               <thead className="bg-neutral-100 text-xs font-semibold tracking-wide text-neutral-600 uppercase">
                 <tr>
@@ -312,7 +376,11 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
                           type="button"
                           disabled={locked}
                           onClick={() => pickRowPhoto(row.key)}
-                          aria-label={row.preview ? `Change the photo for row ${n}` : `Add a photo for row ${n}`}
+                          aria-label={
+                            row.preview
+                              ? `Change the photo for row ${n}`
+                              : `Add a photo for row ${n}${row.photoName ? ` (${row.photoName})` : ""}`
+                          }
                           className="flex size-12 items-center justify-center overflow-hidden rounded-md bg-neutral-100 text-lg text-neutral-500 hover:ring-2 hover:ring-gold disabled:hover:ring-0"
                         >
                           {row.preview ? (
@@ -324,6 +392,11 @@ export function BulkPinForm({ defaultRegionOnly }: { defaultRegionOnly: boolean 
                             "＋"
                           )}
                         </button>
+                        {row.photoName && !row.preview && (
+                          <span title={row.photoName} className="mt-1 block w-12 truncate text-[10px] text-neutral-500">
+                            {row.photoName}
+                          </span>
+                        )}
                       </td>
                       <td className="px-2 py-2">
                         <input

@@ -3,8 +3,12 @@
 // Sheets, or from our own My pins export. Nobody publishes their column
 // names, so columns are matched by what they're called, and the person
 // checks the match before any row is added. Pure, so it's unit-tested.
+//
+// A spreadsheet can't carry photos, but it can name them: a "Photo" column
+// of file names lets the person pick all the photos at once after the
+// import, and each goes to the row that names it (matchPhotos).
 
-export const BULK_FIELDS = ["name", "description", "how", "when", "where", "paid", "value"] as const;
+export const BULK_FIELDS = ["name", "description", "how", "when", "where", "paid", "value", "photoName"] as const;
 export type BulkField = (typeof BULK_FIELDS)[number];
 export type ColumnMap = Record<BulkField, number | null>;
 
@@ -16,6 +20,7 @@ export const FIELD_LABELS: Record<BulkField, string> = {
   where: "Where",
   paid: "Price paid",
   value: "Value",
+  photoName: "Photo file name",
 };
 
 export type How = "BOUGHT" | "TRADED" | "GIFT" | "FOUND" | "OTHER";
@@ -29,6 +34,8 @@ export type ImportedRow = {
   where: string;
   paid: string;
   value: string;
+  /** The file name of the pin's photo, if the file named one ("hanging-lake.jpg"). */
+  photoName: string;
 };
 
 // What each field's column tends to be called, best first. Matched against
@@ -64,7 +71,13 @@ const NAMES: Record<BulkField, string[]> = {
   ],
   paid: ["pricepaid", "paid", "purchaseprice", "cost", "price", "amountpaid"],
   value: ["value", "estimatedvalue", "estvalue", "marketvalue", "worth", "currentvalue"],
+  photoName: ["photofilename", "photofile", "imagefilename", "imagefile", "filename", "photo", "image", "picture", "pic"],
 };
+
+// Matched only when the header is exactly this word. "Photos" in our own
+// export is a count, and other sites' "Image URL" columns hold web
+// addresses, not files on the person's computer.
+const EXACT_ONLY = new Set(["photo", "image", "picture", "pic"]);
 
 const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -79,6 +92,7 @@ export function guessColumns(headers: string[]): ColumnMap {
     for (const field of BULK_FIELDS) {
       if (map[field] !== null) continue;
       for (const name of NAMES[field]) {
+        if (!exact && EXACT_ONLY.has(name)) continue;
         const i = keys.findIndex((k, idx) => !used.has(idx) && k !== "" && (exact ? k === name : name.length >= 4 && k.includes(name)));
         if (i >= 0) {
           map[field] = i;
@@ -156,6 +170,44 @@ export function toDollars(text: string): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(2);
 }
 
+/**
+ * A photo's file name as the spreadsheet gives it, without any folder
+ * ("photos\Hanging Lake.JPG" → "Hanging Lake.JPG"), or "" when the cell
+ * holds no file name (empty, or just a number, like a count of photos).
+ */
+export function toPhotoName(text: string): string {
+  const base = (text.trim().split(/[\\/]/).pop() ?? "").trim();
+  return /[a-z]/i.test(base) ? base : "";
+}
+
+// What a photo is matched on: no extension, any case.
+const stem = (fileName: string) => fileName.trim().toLowerCase().replace(/\.[a-z0-9]{1,5}$/, "");
+
+/**
+ * Pairs picked photo files with the rows that name them. `wanted` is each
+ * row's photo file name ("" for a row that needs none); `files` the picked
+ * files' names. The same name, ignoring case, wins; then the same name with a
+ * different extension (a row's "IMG_2041" or "IMG_2041.jpeg" takes
+ * IMG_2041.JPG). Rows that name the same file share it. Returns, by row
+ * index, the index of its file, and the files no row asked for.
+ */
+export function matchPhotos(wanted: string[], files: string[]): { matches: Map<number, number>; unusedFiles: number[] } {
+  const byName = new Map<string, number>();
+  const byStem = new Map<string, number>();
+  files.forEach((name, i) => {
+    if (!byName.has(name.toLowerCase())) byName.set(name.toLowerCase(), i);
+    if (!byStem.has(stem(name))) byStem.set(stem(name), i);
+  });
+  const matches = new Map<number, number>();
+  wanted.forEach((name, row) => {
+    if (!name.trim()) return;
+    const file = byName.get(name.trim().toLowerCase()) ?? byStem.get(stem(name));
+    if (file !== undefined) matches.set(row, file);
+  });
+  const used = new Set(matches.values());
+  return { matches, unusedFiles: files.map((_, i) => i).filter((i) => !used.has(i)) };
+}
+
 /** The file's rows (header row excluded) as table rows, by `map`. Rows with nothing in them are skipped. */
 export function importRows(rows: string[][], map: ColumnMap): ImportedRow[] {
   const get = (row: string[], field: BulkField) => {
@@ -171,6 +223,7 @@ export function importRows(rows: string[][], map: ColumnMap): ImportedRow[] {
       where: get(row, "where"),
       paid: toDollars(get(row, "paid")),
       value: toDollars(get(row, "value")),
+      photoName: toPhotoName(get(row, "photoName")),
     }))
-    .filter((r) => r.name || r.description || r.where || r.when);
+    .filter((r) => r.name || r.description || r.where || r.when || r.photoName);
 }

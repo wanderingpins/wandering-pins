@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessColumns, importRows, toDollars, toHow, toIsoDate } from "@/lib/bulk-import";
+import { guessColumns, importRows, matchPhotos, toDollars, toHow, toIsoDate, toPhotoName } from "@/lib/bulk-import";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { collectionCsv, EXPORT_COLUMNS, type ExportHolding } from "@/lib/collection-export";
 
@@ -27,7 +27,7 @@ describe("parseCsv", () => {
 describe("guessColumns", () => {
   it("finds the usual column names", () => {
     const map = guessColumns(["Pin ID", "Pin Name", "Description", "Date Acquired", "Purchase Location", "Price Paid", "Est. Value"]);
-    expect(map).toEqual({ name: 1, description: 2, how: null, when: 3, where: 4, paid: 5, value: 6 });
+    expect(map).toEqual({ name: 1, description: 2, how: null, when: 3, where: 4, paid: 5, value: 6, photoName: null });
   });
 
   it("reads our own export back", () => {
@@ -42,7 +42,7 @@ describe("guessColumns", () => {
 
   it("uses each column once and leaves the rest empty", () => {
     expect(guessColumns(["Date", "Date"])).toMatchObject({ when: 0, name: null, where: null });
-    expect(guessColumns(["Colour", "Size"])).toEqual({ name: null, description: null, how: null, when: null, where: null, paid: null, value: null });
+    expect(guessColumns(["Colour", "Size"])).toEqual({ name: null, description: null, how: null, when: null, where: null, paid: null, value: null, photoName: null });
   });
 });
 
@@ -91,8 +91,8 @@ describe("importRows", () => {
       map
     );
     expect(rows).toEqual([
-      { name: "Castle", description: "", how: "BOUGHT", when: "2024-06-01", where: "Orlando, FL", paid: "14", value: "" },
-      { name: "Tiki", description: "", how: "TRADED", when: "", where: "", paid: "", value: "" },
+      { name: "Castle", description: "", how: "BOUGHT", when: "2024-06-01", where: "Orlando, FL", paid: "14", value: "", photoName: "" },
+      { name: "Tiki", description: "", how: "TRADED", when: "", where: "", paid: "", value: "", photoName: "" },
     ]);
   });
 
@@ -126,8 +126,41 @@ describe("importRows", () => {
         where: "Denver, Colorado, United States",
         paid: "",
         value: "25",
+        photoName: "",
       },
     ]);
+  });
+});
+
+describe("photos named in the spreadsheet", () => {
+  it("finds a photo file column, but not our export's photo count or a web address column", () => {
+    expect(guessColumns(["Name", "Photo"]).photoName).toBe(1);
+    expect(guessColumns(["Name", "Photo file name"]).photoName).toBe(1);
+    expect(guessColumns(["Name", "Image filename"]).photoName).toBe(1);
+    expect(guessColumns([...EXPORT_COLUMNS]).photoName).toBeNull();
+    expect(guessColumns(["Name", "Image URL", "Photos"]).photoName).toBeNull();
+  });
+
+  it("keeps the file name without its folder, and drops cells that aren't file names", () => {
+    expect(toPhotoName("photos\\Hanging Lake.JPG")).toBe("Hanging Lake.JPG");
+    expect(toPhotoName("C:/pins/castle.png ")).toBe("castle.png");
+    expect(toPhotoName("IMG_2041")).toBe("IMG_2041");
+    expect(toPhotoName("2")).toBe("");
+    expect(toPhotoName("")).toBe("");
+    const rows = importRows([["Castle", "castle.jpg"], ["", "tiki.png"]], guessColumns(["Name", "Photo"]));
+    expect(rows.map((r) => r.photoName)).toEqual(["castle.jpg", "tiki.png"]);
+  });
+
+  it("matches picked photos to rows by name, ignoring case and extension", () => {
+    const files = ["CASTLE.jpg", "IMG_2041.JPG", "tiki.png", "tiki.jpg", "extra.jpg"];
+    const { matches, unusedFiles } = matchPhotos(["castle.jpg", "img_2041", "", "tiki.jpg", "Castle.jpeg", "missing.jpg"], files);
+    expect([...matches]).toEqual([
+      [0, 0],
+      [1, 1],
+      [3, 3], // the exact name wins over tiki.png
+      [4, 0], // same name, other extension; two rows can share a photo
+    ]);
+    expect(unusedFiles).toEqual([2, 4]);
   });
 });
 
