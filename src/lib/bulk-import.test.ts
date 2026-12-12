@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { guessColumns, importRows, matchPhotos, toDollars, toHow, toIsoDate, toPhotoName } from "@/lib/bulk-import";
+import {
+  BULK_FIELDS,
+  guessColumns,
+  guessDateOrder,
+  importRows,
+  matchPhotos,
+  readImport,
+  spellDate,
+  templateCsv,
+  toDollars,
+  toHow,
+  toIsoDate,
+  toPhotoName,
+} from "@/lib/bulk-import";
 import { parseCsv, toCsv } from "@/lib/csv";
 import { collectionCsv, EXPORT_COLUMNS, type ExportHolding } from "@/lib/collection-export";
 
@@ -161,6 +174,83 @@ describe("photos named in the spreadsheet", () => {
       [4, 0], // same name, other extension; two rows can share a photo
     ]);
     expect(unusedFiles).toEqual([2, 4]);
+  });
+});
+
+describe("dates written day first", () => {
+  it("reads number dates either way", () => {
+    expect(toIsoDate("05/06/2024")).toBe("2024-05-06");
+    expect(toIsoDate("05/06/2024", "day-first")).toBe("2024-06-05");
+    expect(toIsoDate("25.06.24", "day-first")).toBe("2024-06-25");
+    expect(toIsoDate("25/06/2024")).toBe("");
+    // Dates that aren't only numbers read the same either way.
+    expect(toIsoDate("5 June 2024", "day-first")).toBe("2024-06-05");
+    expect(toIsoDate("2024-06-05", "day-first")).toBe("2024-06-05");
+  });
+
+  it("tells from the file's dates which way they go", () => {
+    expect(guessDateOrder(["05/06/2024", "25/06/2024", ""])).toEqual({ order: "day-first", dayFirstSign: "25/06/2024", unclear: "05/06/2024" });
+    expect(guessDateOrder(["06/25/2024", "05/06/2024"])).toEqual({ order: "month-first", dayFirstSign: null, unclear: "05/06/2024" });
+    // Both kinds in one file: month first, and the day-first ones can't be read.
+    expect(guessDateOrder(["25/06/2024", "06/25/2024"]).order).toBe("month-first");
+    // 03/03/2024 is the same date either way, so it doesn't count as unclear.
+    expect(guessDateOrder(["June 2024", "03/03/2024", "2024-06-05"])).toEqual({ order: "month-first", dayFirstSign: null, unclear: null });
+  });
+
+  it("spells a date the way each reader writes it", () => {
+    expect(spellDate("2024-06-05", "month-first")).toBe("June 5, 2024");
+    expect(spellDate("2024-06-05", "day-first")).toBe("5 June 2024");
+  });
+});
+
+describe("readImport", () => {
+  const map = guessColumns(["Name", "Date"]);
+
+  it("reads a day-first file day first, and says why", () => {
+    const result = readImport([["Castle", "05/06/2024"], ["Tiki", "25/06/2024"]], map);
+    expect(result.rows.map((r) => r.when)).toEqual(["2024-06-05", "2024-06-25"]);
+    expect(result).toMatchObject({ dateOrder: "day-first", dayFirstSign: "25/06/2024", unclearDate: "05/06/2024", unreadableDates: [] });
+  });
+
+  it("follows the person's choice over the guess", () => {
+    const result = readImport([["Castle", "05/06/2024"], ["Tiki", "25/06/2024"]], map, "month-first");
+    expect(result.rows.map((r) => r.when)).toEqual(["2024-05-06", ""]);
+    expect(result).toMatchObject({ dateOrder: "month-first", dayFirstSign: null, unreadableDates: ["25/06/2024"] });
+  });
+
+  it("lists each date it couldn't read once, but not empty ones or skipped rows", () => {
+    const result = readImport(
+      [
+        ["Castle", "someday"],
+        ["Tiki", "someday"],
+        ["Lake", ""],
+        ["Pier", "13/13/2024"],
+        ["", "Feb 30 2024"],
+      ],
+      map
+    );
+    expect(result.rows.map((r) => r.when)).toEqual(["", "", "", ""]);
+    expect(result.unreadableDates).toEqual(["someday", "13/13/2024"]);
+  });
+});
+
+describe("templateCsv", () => {
+  it("has a column for every field, and its example row imports cleanly", () => {
+    const [header, ...rows] = parseCsv(templateCsv());
+    const map = guessColumns(header);
+    for (const field of BULK_FIELDS) expect(map[field], field).not.toBeNull();
+    expect(importRows(rows, map)).toEqual([
+      {
+        name: "Hanging Lake",
+        description: "Example row: type over it with your own pins",
+        how: "BOUGHT",
+        when: "2024-06-05",
+        where: "Glenwood Springs, CO",
+        paid: "12",
+        value: "15",
+        photoName: "hanging-lake.jpg",
+      },
+    ]);
   });
 });
 

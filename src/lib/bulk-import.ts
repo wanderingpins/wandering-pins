@@ -8,6 +8,8 @@
 // of file names lets the person pick all the photos at once after the
 // import, and each goes to the row that names it (matchPhotos).
 
+import { toCsv } from "@/lib/csv";
+
 export const BULK_FIELDS = ["name", "description", "how", "when", "where", "paid", "value", "photoName"] as const;
 export type BulkField = (typeof BULK_FIELDS)[number];
 export type ColumnMap = Record<BulkField, number | null>;
@@ -81,6 +83,36 @@ const EXACT_ONLY = new Set(["photo", "image", "picture", "pic"]);
 
 const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
+// The template people can download from the import panel (/pins/bulk/template):
+// the same column names as our own My pins export, plus Photo, and one example
+// row showing what each column takes.
+export const TEMPLATE_COLUMNS = [
+  "Name",
+  "Description",
+  "How you got it",
+  "Date you got it",
+  "Where you got it",
+  "Price paid",
+  "Value",
+  "Photo",
+] as const;
+
+const TEMPLATE_EXAMPLE = [
+  "Hanging Lake",
+  "Example row: type over it with your own pins",
+  "Bought",
+  "2024-06-05",
+  "Glenwood Springs, CO",
+  "12.00",
+  "15.00",
+  "hanging-lake.jpg",
+];
+
+/** The downloadable template, as a CSV file's text. */
+export function templateCsv(): string {
+  return toCsv([[...TEMPLATE_COLUMNS], TEMPLATE_EXAMPLE]);
+}
+
 /** Best guess at which column holds each field, or null. Each column is used once. */
 export function guessColumns(headers: string[]): ColumnMap {
   const keys = headers.map(squash);
@@ -126,19 +158,25 @@ const iso = (y: number, m: number, d: number) => {
 
 const fullYear = (y: number) => (y < 100 ? (y > 50 ? 1900 + y : 2000 + y) : y);
 
+// Number dates like 05/06/2024: the US puts the month first, most other
+// places the day. "month-first" unless the file says otherwise.
+export type DateOrder = "month-first" | "day-first";
+
+const NUMBER_DATE = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?: .*)?$/;
+
 /**
  * A date as YYYY-MM-DD, for the table's date box, or "" if it can't be read.
- * Reads 2024-06-05, 6/5/2024 and 6/5/24 (US order), June 5, 2024, 5 June 2024,
+ * Reads 2024-06-05, 6/5/2024 and 6/5/24 (in `order`), June 5, 2024, 5 June 2024,
  * June 2024 and 2024 (the 1st of the month or year, since "roughly" is fine).
  * A spreadsheet date with a time after it (2024-06-05 14:30) keeps the date.
  */
-export function toIsoDate(text: string): string {
+export function toIsoDate(text: string, order: DateOrder = "month-first"): string {
   const t = text.trim().toLowerCase().replace(/,/g, " ").replace(/\s+/g, " ");
   if (!t) return "";
   let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ t].*)?$/);
   if (m) return iso(+m[1], +m[2], +m[3]);
-  m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})(?: .*)?$/);
-  if (m) return iso(fullYear(+m[3]), +m[1], +m[2]);
+  m = t.match(NUMBER_DATE);
+  if (m) return order === "day-first" ? iso(fullYear(+m[3]), +m[2], +m[1]) : iso(fullYear(+m[3]), +m[1], +m[2]);
   m = t.match(/^(\d{4})[-/.](\d{1,2})$/);
   if (m) return iso(+m[1], +m[2], 1);
   m = t.match(/^(\d{1,2})[-/.](\d{4})$/);
@@ -152,6 +190,38 @@ export function toIsoDate(text: string): string {
   m = t.match(/^(\d{4})$/);
   if (m) return iso(+m[1], 1, 1);
   return "";
+}
+
+/**
+ * Which way a file's number dates go, from the dates themselves. One like
+ * 25/06/2024 can only be day first, one like 06/25/2024 only month first; a
+ * file with only the first kind is read day first. `dayFirstSign` is the
+ * first date that gave it away; `unclear` is one like 05/06/2024 that reads
+ * differently each way, so the person can be asked which they meant.
+ */
+export function guessDateOrder(texts: string[]): { order: DateOrder; dayFirstSign: string | null; unclear: string | null } {
+  let dayFirstSign: string | null = null;
+  let monthFirstSign: string | null = null;
+  let unclear: string | null = null;
+  for (const text of texts) {
+    const m = text.trim().match(NUMBER_DATE);
+    if (!m) continue;
+    const [a, b] = [+m[1], +m[2]];
+    if (a > 12 && b <= 12) dayFirstSign ??= text.trim();
+    else if (b > 12 && a <= 12) monthFirstSign ??= text.trim();
+    else if (a <= 12 && b <= 12 && a !== b) unclear ??= text.trim();
+  }
+  const order = dayFirstSign && !monthFirstSign ? "day-first" : "month-first";
+  return { order, dayFirstSign: order === "day-first" ? dayFirstSign : null, unclear };
+}
+
+const FULL_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** 2024-06-05 as "June 5, 2024" (month-first) or "5 June 2024" (day-first), the way each reader writes dates. */
+export function spellDate(isoDate: string, order: DateOrder): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  return order === "day-first" ? `${d} ${FULL_MONTHS[m - 1]} ${y}` : `${FULL_MONTHS[m - 1]} ${d}, ${y}`;
 }
 
 function monthOf(word: string): number | null {
@@ -208,22 +278,55 @@ export function matchPhotos(wanted: string[], files: string[]): { matches: Map<n
   return { matches, unusedFiles: files.map((_, i) => i).filter((i) => !used.has(i)) };
 }
 
-/** The file's rows (header row excluded) as table rows, by `map`. Rows with nothing in them are skipped. */
-export function importRows(rows: string[][], map: ColumnMap): ImportedRow[] {
+export type ImportResult = {
+  rows: ImportedRow[];
+  /** How number dates were read, and what in the file pointed that way (see guessDateOrder). */
+  dateOrder: DateOrder;
+  dayFirstSign: string | null;
+  unclearDate: string | null;
+  /** Dates the file has but that couldn't be read, as written, each once. Their rows come in with When empty. */
+  unreadableDates: string[];
+};
+
+/**
+ * The file's rows (header row excluded) as table rows, by `map`. Rows with
+ * nothing in them are skipped. Number dates are read in `order` when the
+ * person picked one, otherwise the way the file's own dates point.
+ */
+export function readImport(rows: string[][], map: ColumnMap, order?: DateOrder): ImportResult {
   const get = (row: string[], field: BulkField) => {
     const i = map[field];
     return i === null ? "" : (row[i] ?? "").trim();
   };
-  return rows
-    .map((row) => ({
-      name: get(row, "name"),
-      description: get(row, "description"),
-      how: toHow(get(row, "how")),
-      when: toIsoDate(get(row, "when")),
-      where: get(row, "where"),
-      paid: toDollars(get(row, "paid")),
-      value: toDollars(get(row, "value")),
-      photoName: toPhotoName(get(row, "photoName")),
-    }))
-    .filter((r) => r.name || r.description || r.where || r.when || r.photoName);
+  const guess = guessDateOrder(rows.map((row) => get(row, "when")));
+  const dateOrder = order ?? guess.order;
+  const imported = rows
+    .map((row) => {
+      const date = get(row, "when");
+      const when = toIsoDate(date, dateOrder);
+      const read: ImportedRow = {
+        name: get(row, "name"),
+        description: get(row, "description"),
+        how: toHow(get(row, "how")),
+        when,
+        where: get(row, "where"),
+        paid: toDollars(get(row, "paid")),
+        value: toDollars(get(row, "value")),
+        photoName: toPhotoName(get(row, "photoName")),
+      };
+      return { read, unreadableDate: date && !when ? date : "" };
+    })
+    .filter(({ read: r }) => r.name || r.description || r.where || r.when || r.photoName);
+  return {
+    rows: imported.map(({ read }) => read),
+    dateOrder,
+    dayFirstSign: order ? null : guess.dayFirstSign,
+    unclearDate: guess.unclear,
+    unreadableDates: [...new Set(imported.map(({ unreadableDate }) => unreadableDate).filter(Boolean))],
+  };
+}
+
+/** Just the rows of readImport, reading number dates the way the file points. */
+export function importRows(rows: string[][], map: ColumnMap): ImportedRow[] {
+  return readImport(rows, map).rows;
 }

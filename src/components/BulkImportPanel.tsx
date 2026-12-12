@@ -1,7 +1,18 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { BULK_FIELDS, FIELD_LABELS, guessColumns, importRows, type BulkField, type ColumnMap, type ImportedRow } from "@/lib/bulk-import";
+import {
+  BULK_FIELDS,
+  FIELD_LABELS,
+  guessColumns,
+  readImport,
+  spellDate,
+  toIsoDate,
+  type BulkField,
+  type ColumnMap,
+  type DateOrder,
+  type ImportedRow,
+} from "@/lib/bulk-import";
 import { parseCsv } from "@/lib/csv";
 
 // Bring a spreadsheet into the bulk add table: pick a CSV (exported from
@@ -26,6 +37,8 @@ export function BulkImportPanel({
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [map, setMap] = useState<ColumnMap | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Set when the person says which way the file's number dates go; until then, the file's own dates decide.
+  const [dateOrder, setDateOrder] = useState<DateOrder | null>(null);
 
   async function choose(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -48,9 +61,12 @@ export function BulkImportPanel({
     const [headers, ...body] = rows;
     setLoaded({ fileName: file.name, headers: headers.map((h, i) => h.trim() || `Column ${i + 1}`), body });
     setMap(guessColumns(headers));
+    setDateOrder(null);
   }
 
-  const rows = loaded && map ? importRows(loaded.body, map) : [];
+  const result = loaded && map ? readImport(loaded.body, map, dateOrder ?? undefined) : null;
+  const rows = result?.rows ?? [];
+  const unreadable = result?.unreadableDates ?? [];
   const preview = rows.slice(0, 3);
   const needsFilling = rows.filter((r) => !r.how || !r.when || !r.where).length;
 
@@ -64,9 +80,16 @@ export function BulkImportPanel({
           names. You&apos;ll see every row in the table before anything is added.
         </p>
         <p className="mt-2 text-sm text-neutral-600">
-          Have a photo of each pin? Add a <strong>Photo</strong> column with each photo&apos;s file name, like
-          hanging-lake.jpg. Once the rows are in the table, pick all the photos at once and each goes to the row that
-          names it.
+          Starting from scratch?{" "}
+          <a href="/pins/bulk/template" download className="text-accent hover:underline">
+            Download the template
+          </a>
+          , open it in your spreadsheet app, type over the example row with one row per pin, and save it as CSV.
+        </p>
+        <p className="mt-2 text-sm text-neutral-600">
+          Have a photo of each pin? Put each photo&apos;s file name in a <strong>Photo</strong> column (the template has
+          one), like hanging-lake.jpg. Once the rows are in the table, pick all the photos at once and each goes to the
+          row that names it.
         </p>
       </div>
 
@@ -117,6 +140,48 @@ export function BulkImportPanel({
               ))}
             </div>
           </fieldset>
+
+          {result?.unclearDate && (
+            <div className="flex flex-col gap-1 text-sm">
+              <label className="flex flex-wrap items-center gap-2">
+                Dates like {result.unclearDate} in this file mean
+                <select
+                  value={result.dateOrder}
+                  onChange={(e) => setDateOrder(e.target.value as DateOrder)}
+                  className="rounded border border-neutral-300 bg-transparent px-2 py-1.5"
+                >
+                  {(["month-first", "day-first"] as const).map((order) => (
+                    <option key={order} value={order}>
+                      {spellDate(toIsoDate(result.unclearDate!, order), order)} ({order === "day-first" ? "day" : "month"} first)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {result.dayFirstSign && (
+                <p className="text-xs text-neutral-500">
+                  We picked day first because this file has {result.dayFirstSign}, which can only be read that way.
+                </p>
+              )}
+            </div>
+          )}
+          {result && !result.unclearDate && result.dayFirstSign && (
+            <p className="text-xs text-neutral-500">
+              This file writes dates day first (like {result.dayFirstSign}), so they&apos;re read that way.
+            </p>
+          )}
+
+          {unreadable.length > 0 && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {unreadable.length === 1 ? "This date couldn't be read: " : `${unreadable.length} dates couldn't be read: `}
+              {unreadable
+                .slice(0, 5)
+                .map((d) => `“${d}”`)
+                .join(", ")}
+              {unreadable.length > 5 && ` and ${unreadable.length - 5} more`}. Rows with{" "}
+              {unreadable.length === 1 ? "it" : "them"} come in with When empty, for you to fill in the table. Dates like
+              2024-06-05 or June 5, 2024 always work.
+            </p>
+          )}
 
           {preview.length > 0 ? (
             <div className="overflow-x-auto">
